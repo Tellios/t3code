@@ -54,6 +54,7 @@ import { resolveProjectFileBackedSetting } from "@t3tools/shared/projectSettings
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
 import { branchNameFromHeadRef } from "./gitRefs.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
+import * as DefaultBranchPolicy from "./DefaultBranchPolicy.ts";
 import { removeEmptyDirectory, type RemoveEmptyDirectoryError } from "./removeEmptyDirectory.ts";
 import { VcsAutomaticFetchInterval } from "./VcsAutomaticFetchInterval.ts";
 import { CHECKPOINT_REFS_PREFIX } from "./VcsDriver.ts";
@@ -269,6 +270,7 @@ interface GitRepositoryPaths {
 
 interface GitRefsSnapshot {
   readonly defaultBranch: string | null;
+  readonly primaryRemoteName: string | null;
   readonly localBranches: ReadonlyArray<VcsRef>;
   readonly remoteBranches: ReadonlyArray<VcsRef>;
   readonly hasPrimaryRemote: boolean;
@@ -1238,6 +1240,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       fiber: Fiber.Fiber<void, GitCommandError>;
     }
   >();
+  const defaultBranchPolicy = yield* DefaultBranchPolicy.DefaultBranchPolicy;
   const statusFetchProcesses = yield* Semaphore.make(4);
   const remoteHeadRefreshedAt = new Map<string, number>();
   const fetchedObjectsRepackNotBefore = new Map<string, number>();
@@ -2772,7 +2775,61 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     return remoteName;
   });
 
-  const resolveDefaultBranchName = (
+  const getDefaultBranchOverride = Effect.fn("GitVcsDriver.getDefaultBranchOverride")(function* (
+    cwd: string,
+  ) {
+    return yield* defaultBranchPolicy.getOverride({
+      cwd,
+      repository: resolveRepositoryPaths(cwd).pipe(
+        Effect.map((repository) =>
+          repository === null
+            ? null
+            : {
+                worktreeRoot: repository.worktreeRoot,
+                repositoryRoot:
+                  path.basename(repository.gitCommonDir) === ".git"
+                    ? path.dirname(repository.gitCommonDir)
+                    : repository.gitCommonDir,
+              },
+        ),
+      ),
+    });
+  });
+
+  const unavailableDefaultBranch = (cwd: string, branch: string) =>
+    new GitCommandError({
+      operation: "GitVcsDriver.resolveDefaultBranchName",
+      command: "git show-ref",
+      cwd,
+      detail: `The configured default branch '${branch}' is unavailable. Choose another default branch or Automatic in Project settings → Source control.`,
+    });
+
+  const validateDefaultBranchOverride = Effect.fn("GitVcsDriver.validateDefaultBranchOverride")(
+    function* (cwd: string, branch: string) {
+      if (yield* branchExists(cwd, branch)) return;
+      const remoteName = yield* resolvePrimaryRemoteName(cwd).pipe(
+        Effect.orElseSucceed(() => null),
+      );
+      if (remoteName !== null && (yield* remoteBranchExists({ cwd, remoteName, refName: branch })))
+        return;
+      return yield* unavailableDefaultBranch(cwd, branch);
+    },
+  );
+
+  const resolveDefaultBranchName = Effect.fn("GitVcsDriver.resolveDefaultBranchName")(function* (
+    cwd: string,
+    remoteName: string,
+  ) {
+    const override = yield* getDefaultBranchOverride(cwd);
+    if (override !== null) {
+      yield* validateDefaultBranchOverride(cwd, override);
+      return override;
+    }
+    return yield* readRemoteDefaultBranchName(cwd, remoteName);
+  });
+
+  // Reads the remote's HEAD only; callers that honor the project override check it first.
+  const readRemoteDefaultBranchName = (
     cwd: string,
     remoteName: string,
     gitDirArgs: ReadonlyArray<string> = [],
@@ -2859,13 +2916,13 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
 
   const resolvePrimaryDefaultBranchName = Effect.fn("GitVcsDriver.resolvePrimaryDefaultBranchName")(
     function* (cwd: string, gitDirArgs: ReadonlyArray<string> = []) {
-      const originDefault = yield* resolveDefaultBranchName(cwd, "origin", gitDirArgs);
+      const originDefault = yield* readRemoteDefaultBranchName(cwd, "origin", gitDirArgs);
       if (originDefault !== null) return originDefault;
       const remoteNames = yield* listRemoteNames(cwd, gitDirArgs);
       const [firstRemote] = remoteNames;
       return firstRemote === undefined || remoteNames.includes("origin")
         ? null
-        : yield* resolveDefaultBranchName(cwd, firstRemote, gitDirArgs);
+        : yield* readRemoteDefaultBranchName(cwd, firstRemote, gitDirArgs);
     },
   );
 
@@ -3100,7 +3157,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   const findBaseBranchForNoUpstream = Effect.fn("resolveBaseBranchForNoUpstream")(function* (
     cwd: string,
     refName: string,
-    options?: { readonly allowRemoteOfCurrent?: boolean },
+    options?: { readonly allowRemoteOfCurrent?: boolean; readonly override?: string },
     trace?: { dependsOnRemoteOfCurrent: boolean; degraded: boolean },
   ) {
     const configuredBaseRef = yield* readConfigValue(cwd, `branch.${refName}.t3-merge-base-ref`);
@@ -3135,19 +3192,27 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       if (trackedBase !== null) return trackedBase;
     }
 
+    const override = options?.override ?? null;
+    if (override !== null) {
+      yield* validateDefaultBranchOverride(cwd, override);
+    }
+
     const primaryRemoteName = yield* findPrimaryRemoteName(cwd).pipe(
       Effect.orElseSucceed(() => {
         if (trace) trace.degraded = true;
         return null;
       }),
     );
-    const candidates = [
-      Effect.succeed(configuredBaseBranch),
-      primaryRemoteName === null
-        ? Effect.succeed(null)
-        : resolveDefaultBranchName(cwd, primaryRemoteName),
-      ...DEFAULT_BASE_BRANCH_CANDIDATES.map(Effect.succeed),
-    ];
+    const candidates =
+      override !== null
+        ? [Effect.succeed(override)]
+        : [
+            Effect.succeed(configuredBaseBranch),
+            primaryRemoteName === null
+              ? Effect.succeed(null)
+              : readRemoteDefaultBranchName(cwd, primaryRemoteName),
+            ...DEFAULT_BASE_BRANCH_CANDIDATES.map(Effect.succeed),
+          ];
 
     for (const readCandidate of candidates) {
       const candidate = yield* readCandidate;
@@ -3157,11 +3222,14 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
 
       const remotePrefix =
         primaryRemoteName && primaryRemoteName !== "origin" ? `${primaryRemoteName}/` : null;
-      const normalizedCandidate = candidate.startsWith("origin/")
-        ? candidate.slice("origin/".length)
-        : remotePrefix && candidate.startsWith(remotePrefix)
-          ? candidate.slice(remotePrefix.length)
-          : candidate;
+      const normalizedCandidate =
+        override !== null
+          ? candidate
+          : candidate.startsWith("origin/")
+            ? candidate.slice("origin/".length)
+            : remotePrefix && candidate.startsWith(remotePrefix)
+              ? candidate.slice(remotePrefix.length)
+              : candidate;
       if (normalizedCandidate.length === 0) {
         continue;
       }
@@ -3348,8 +3416,12 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     function* (
       cwd: string,
       refName: string,
-      options?: { readonly allowRemoteOfCurrent?: boolean },
+      options?: { readonly allowRemoteOfCurrent?: boolean; readonly settingsCwd?: string },
     ) {
+      const override = yield* getDefaultBranchOverride(options?.settingsCwd ?? cwd);
+      if (override !== null) {
+        return yield* findBaseBranchForNoUpstream(cwd, refName, { ...options, override });
+      }
       const key = { cwd: normalizeRepositoryPathsCacheKey(cwd), refName };
       const allowRemoteOfCurrent = options?.allowRemoteOfCurrent === true;
       const cacheKey = new BaseBranchCacheKey({ ...key, allowRemoteOfCurrent });
@@ -3521,7 +3593,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     }
 
     const hasPrimaryRemote = yield* hasAnyRemote(cwd);
-    const defaultBranch = hasPrimaryRemote ? yield* resolvePrimaryDefaultBranchName(cwd) : null;
+    const defaultBranch =
+      (yield* getDefaultBranchOverride(cwd)) ??
+      (hasPrimaryRemote ? yield* resolvePrimaryDefaultBranchName(cwd) : null);
     const isDefaultBranch =
       branch !== null &&
       (branch === defaultBranch ||
@@ -3846,6 +3920,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           branch === null ? "" : `refs/heads/${branch}`,
         ).pipe(Effect.ignoreCause({ log: true }));
       }
+      if ((yield* getDefaultBranchOverride(cwd)) !== null) return null;
       const inputs = yield* readStatusInputs(cwd, branch);
       if (inputs === null) return null;
       const { details, remoteBase } = inputs;
@@ -4112,15 +4187,22 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         ).pipe(
           Effect.orElseSucceed(() => false),
           Effect.flatMap((hasRemote) =>
-            (hasRemote
-              ? statusCacheKey
-                ? Cache.get(defaultBranchCache, statusCacheKey)
-                : resolvePrimaryDefaultBranchName(cwd)
-              : Effect.succeed(null)
-            ).pipe(
-              Effect.orElseSucceed(() => null),
-              Effect.map((defaultBranch) => [hasRemote, defaultBranch] as const),
-            ),
+            getDefaultBranchOverride(cwd)
+              .pipe(
+                Effect.flatMap((override) =>
+                  override !== null
+                    ? Effect.succeed(override)
+                    : hasRemote
+                      ? statusCacheKey
+                        ? Cache.get(defaultBranchCache, statusCacheKey)
+                        : resolvePrimaryDefaultBranchName(cwd)
+                      : Effect.succeed(null),
+                ),
+              )
+              .pipe(
+                Effect.orElseSucceed(() => null),
+                Effect.map((defaultBranch) => [hasRemote, defaultBranch] as const),
+              ),
           ),
         ),
         indexPath ? saveIndexRefresh(cwd, path.resolve(cwd, indexPath)) : Effect.void,
@@ -4248,6 +4330,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           : Effect.succeed(0),
         options?.includeBranchChanges
           ? readBranchChangeTotals(repositoryPaths?.worktreeRoot ?? cwd, refName, {
+              settingsCwd: cwd,
               untrackedRoots,
               headOid,
               ...(index ? { indexPath: index } : {}),
@@ -5940,6 +6023,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     cwd: string,
     branch: string | null,
     explicitBaseRef?: string,
+    settingsCwd = cwd,
   ) {
     const base =
       explicitBaseRef !== undefined
@@ -5953,7 +6037,16 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         : branch
           ? yield* resolveBaseBranchForNoUpstream(cwd, branch, {
               allowRemoteOfCurrent: true,
-            }).pipe(Effect.orElseSucceed(() => null))
+              settingsCwd,
+            }).pipe(
+              Effect.catch((error) =>
+                getDefaultBranchOverride(settingsCwd).pipe(
+                  Effect.flatMap((override) =>
+                    override === null ? Effect.succeed(null) : Effect.fail(error),
+                  ),
+                ),
+              ),
+            )
           : null;
     if (base === null) return { baseRef: null, mergeBase: "HEAD" };
     const { baseRef, comparisonRef } = base;
@@ -5988,9 +6081,10 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       readonly untrackedRoots: ReadonlyArray<string>;
       readonly headOid: string | null;
       readonly indexPath?: string;
+      readonly settingsCwd?: string;
     },
   ) {
-    const resolved = yield* resolveReviewMergeBase(cwd, branch);
+    const resolved = yield* resolveReviewMergeBase(cwd, branch, undefined, options?.settingsCwd);
     // A rename after `git status` read HEAD moves the base config away, so the base was guessed.
     const { baseRef, mergeBase } =
       branch === null || (yield* branchExists(cwd, branch))
@@ -7308,7 +7402,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         ? { baseRef: input.baseRef ?? null, mergeBase: null }
         : previewMergeBase !== undefined
           ? { baseRef: input.baseRef ?? null, mergeBase: previewMergeBase }
-          : yield* resolveReviewMergeBase(cwd, repository.currentBranch, input.baseRef));
+          : yield* resolveReviewMergeBase(cwd, repository.currentBranch, input.baseRef, input.cwd));
 
     const diffArgs = [
       ...REVIEW_DIFF_ARGS,
@@ -7996,6 +8090,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
 
     return {
       defaultBranch,
+      primaryRemoteName: remoteNames.includes("origin") ? "origin" : (remoteNames[0] ?? null),
       localBranches: localBranches.toSorted(byRecencyThenName).map(({ ref }) => ref),
       remoteBranches: remoteBranches.toSorted(byRecencyThenName).map(({ ref }) => ref),
       hasPrimaryRemote: remoteNames.length > 0,
@@ -8170,6 +8265,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         ],
         { concurrency: 2 },
       );
+      const override = yield* getDefaultBranchOverride(input.cwd);
       const { worktreeRoot } = repositoryPaths;
       // The snapshot misses a branch created outside T3 Code until it refreshes. An unborn HEAD
       // names a branch with no ref yet, so the ref must exist before it is listed.
@@ -8183,7 +8279,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
                 name: currentBranch,
                 current: true,
                 isRemote: false,
-                isDefault: currentBranch === snapshot.defaultBranch,
+                isDefault: currentBranch === (override ?? snapshot.defaultBranch),
                 worktreePath: worktreeRoot,
               },
             ]
@@ -8210,6 +8306,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         const current = ref.name === currentBranch;
         return {
           ...ref,
+          isDefault: override === null ? ref.isDefault : ref.name === override,
           worktreePath:
             worktreeRoot === null
               ? ref.worktreePath
@@ -8224,10 +8321,17 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       const localBranches = [...unlistedCurrentBranch, ...unlistedQueriedBranch, ...listedBranches];
       const localNames = new Set(localBranches.map((ref) => ref.name));
       // A mixed list follows checkout's precedence for ambiguous short names.
-      const remoteBranches =
+      const matchedRemoteBranches =
         input.includeMatchingRemoteRefs || input.refKind === "remote"
           ? snapshot.remoteBranches
           : snapshot.remoteBranches.filter((ref) => !localNames.has(ref.name));
+      const remoteBranches =
+        override === null
+          ? matchedRemoteBranches
+          : matchedRemoteBranches.map((ref) => ({
+              ...ref,
+              isDefault: ref.name === `${snapshot.primaryRemoteName}/${override}`,
+            }));
       const combinedBranches = input.includeMatchingRemoteRefs
         ? [...localBranches, ...remoteBranches]
         : dedupeRemoteBranchesWithLocalMatches([...localBranches, ...remoteBranches]);
@@ -8253,6 +8357,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           ? {}
           : { isAtRepositoryRoot: repositoryPaths.isAtRepositoryRoot }),
         refs: [...refs.refs],
+        primaryRemoteName: snapshot.primaryRemoteName,
         isRepo: true,
         hasPrimaryRemote: snapshot.hasPrimaryRemote,
         nextCursor: refs.nextCursor,
@@ -10017,6 +10122,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     resolvePrimaryRemoteName,
     resolvePublishedBranchRef,
     resolveDefaultBranchName,
+    getDefaultBranchOverride,
     fetchRemote: Effect.fnUntraced(function* (input) {
       return yield* withListRefsInvalidation(
         input.cwd,

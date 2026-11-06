@@ -35,6 +35,16 @@ A turn's diff shows only that turn's own edits, commits, and conflict fixes—ex
 - **Commit links**: Links to local commits open in the Diff pane (follows **Settings → Diffs → Open pull requests in T3 Code**; `Cmd/Ctrl+Click` opens in browser).
 - **Multi-repo projects**: Use the repository picker in the Diff pane and expand per-repo rows in thread details. See [Projects with several repositories](./multi-repo-projects.md).
 
+## Choose a default branch
+
+In **Project settings → Source control**, choose a **Default branch** for new worktrees,
+comparisons, pull request defaults, automatic pull, and worktree cleanup. Explicit branch and
+pull request bases still take precedence. Choose **Automatic** to follow the repository again.
+This does not change your checkout or the repository's default branch on the host.
+
+If the selected branch becomes unavailable, choose another branch or Automatic. T3 keeps the
+selection and pauses operations that need it, including automatic pull and worktree cleanup.
+
 ## Create, review, and merge pull requests
 
 - **Create**: Commit, push, and open PRs from a thread's Git actions. Configure AI-generated commit/PR writing style in **Settings → Source control & issues → Commits & pull requests** (**Repository conventions** or **Custom instructions**).

@@ -31,6 +31,7 @@ import * as Scheduler from "effect/Scheduler";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { vcsRefsCacheStateAtom } from "./vcsRefInvalidation.ts";
 import * as TestClock from "effect/testing/TestClock";
 import { RpcClientError } from "effect/rpc";
 import * as Socket from "effect/socket/Socket";
@@ -382,6 +383,7 @@ it("keeps a running server update after the screen showing it closes", () => {
 const makeConfigPersistenceHarness = Effect.fn("test.makeConfigPersistenceHarness")(function* (
   saveServerConfig: Persistence.EnvironmentCacheStore["Service"]["saveServerConfig"],
   machineCatalogs?: Stream.Stream<ReadonlyArray<FetchedMachineCatalog>>,
+  clearVcsRefs: Effect.Effect<void> = Effect.void,
 ) {
   const events = yield* Queue.unbounded<ServerConfigStreamEvent>();
   const client = {
@@ -408,7 +410,7 @@ const makeConfigPersistenceHarness = Effect.fn("test.makeConfigPersistenceHarnes
     loadVcsRefs: () => Effect.succeedNone,
     saveVcsRefs: () => Effect.void,
     removeVcsRefs: () => Effect.void,
-    clearVcsRefs: () => Effect.void,
+    clearVcsRefs: () => clearVcsRefs,
     clear: () => Effect.void,
   });
   const state = yield* makeEnvironmentServerConfigState(
@@ -432,6 +434,198 @@ const makeConfigPersistenceHarness = Effect.fn("test.makeConfigPersistenceHarnes
 });
 
 describe("server state projection", () => {
+  it.effect(
+    "invalidates cached branch lists when another client changes or resets a project default",
+    () =>
+      Effect.gen(function* () {
+        const registry = yield* Effect.acquireRelease(Effect.sync(AtomRegistry.make), (value) =>
+          Effect.sync(() => value.dispose()),
+        );
+        const cleared = yield* Queue.unbounded<void>();
+        const h = yield* makeConfigPersistenceHarness(
+          () => Effect.void,
+          undefined,
+          Queue.offer(cleared, undefined),
+        ).pipe(Effect.provideService(AtomRegistry.AtomRegistry, registry));
+        let expectedRevision = 0;
+        for (const defaultBranch of ["release/v2", "develop", null]) {
+          const config = {
+            ...CONFIG,
+            settings: {
+              ...CONFIG.settings,
+              projectSettingsOverrides: { "project-1": { defaultBranch } },
+            },
+          };
+          yield* h.send(snapshotEvent(config));
+          yield* Queue.take(cleared);
+          yield* h.send(
+            snapshotEvent({ ...config, settings: { ...config.settings, defaultAutoPull: true } }),
+          );
+          expect(
+            registry.get(vcsRefsCacheStateAtom({ environmentId: TARGET.environmentId })).revision,
+          ).toBe(++expectedRevision);
+        }
+      }).pipe(Effect.scoped),
+  );
+  it.effect("skips duplicate keybinding saves but persists changed keybindings", () =>
+    Effect.gen(function* () {
+      const saved = yield* Ref.make<ReadonlyArray<ServerConfig>>([]);
+      const keybindingsEvent = (key: string): ServerConfigStreamEvent => ({
+        version: 1,
+        type: "keybindingsUpdated",
+        payload: {
+          keybindings: [
+            {
+              command: "terminal.toggle",
+              shortcut: {
+                key,
+                metaKey: false,
+                ctrlKey: false,
+                shiftKey: false,
+                altKey: false,
+                modKey: true,
+              },
+            },
+          ],
+          issues: [],
+        },
+      });
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const h = yield* makeConfigPersistenceHarness((_id, config) =>
+            Ref.update(saved, (values) => [...values, config]),
+          );
+          const first = yield* h.send(keybindingsEvent("p"));
+          yield* TestClock.adjust("500 millis");
+          expect(yield* Ref.get(saved)).toEqual([first.config]);
+
+          yield* h.send(keybindingsEvent("p"));
+          yield* TestClock.adjust("10 seconds");
+          expect(yield* Ref.get(saved)).toEqual([first.config]);
+
+          const changed = yield* h.send(keybindingsEvent("q"));
+          yield* TestClock.adjust("10 seconds");
+          expect(yield* Ref.get(saved)).toEqual([first.config, changed.config]);
+        }),
+      );
+    }),
+  );
+
+  it.effect(
+    "compares nested durable values independently of key order and omitted undefined fields",
+    () =>
+      Effect.gen(function* () {
+        const saved = yield* Ref.make<ReadonlyArray<ServerConfig>>([]);
+        const observability = {
+          logsDirectoryPath: "/synthetic/logs",
+          localTracingEnabled: false,
+          otlpTracesEnabled: false,
+          otlpMetricsEnabled: false,
+          otlpLogsEnabled: false,
+        };
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const h = yield* makeConfigPersistenceHarness((_id, config) =>
+              Ref.update(saved, (values) => [...values, config]),
+            );
+            const first = yield* h.send(snapshotEvent({ ...CONFIG, observability }));
+            yield* TestClock.adjust("500 millis");
+            const reordered = Object.fromEntries(
+              Object.entries(observability).toReversed(),
+            ) as typeof observability;
+            for (const next of [
+              { ...CONFIG, observability: reordered },
+              { ...CONFIG, observability: { ...reordered, otlpTracesUrl: undefined } },
+              { ...CONFIG, observability: { ...observability } },
+            ]) {
+              const encode = Schema.encodeEffect(Schema.fromJsonString(ServerObservability));
+              expect(JSON.parse(yield* encode(next.observability))).toEqual(
+                JSON.parse(yield* encode(observability)),
+              );
+              const projection = yield* h.send(snapshotEvent(next));
+              expect(projection.config.observability).toEqual(next.observability);
+              yield* TestClock.adjust("10 seconds");
+              expect.soft(yield* Ref.get(saved)).toEqual([first.config]);
+            }
+            const writesBeforeChange = (yield* Ref.get(saved)).length;
+            const changed = yield* h.send(
+              snapshotEvent({
+                ...CONFIG,
+                observability: { ...observability, otlpTracesUrl: "https://traces.example.test" },
+              }),
+            );
+            yield* TestClock.adjust("10 seconds");
+            expect((yield* Ref.get(saved)).length).toBe(writesBeforeChange + 1);
+            expect((yield* Ref.get(saved)).at(-1)).toEqual(changed.config);
+          }),
+        );
+      }),
+  );
+
+  it.effect("saves once across transient themes, usage sources and stall updates", () =>
+    Effect.gen(function* () {
+      const saved = yield* Ref.make<ReadonlyArray<ServerConfig>>([]);
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const h = yield* makeConfigPersistenceHarness((_id, config) =>
+            Ref.update(saved, (values) => [...values, config]),
+          );
+          yield* h.send(snapshotEvent(CONFIG));
+          yield* TestClock.adjust("500 millis");
+          expect((yield* Ref.get(saved)).length).toBe(1);
+          for (const event of [
+            {
+              version: 1,
+              type: "environmentThemesUpdated",
+              payload: {
+                themes: [
+                  {
+                    id: EnvironmentThemeId.make("theme-test"),
+                    name: "Test theme",
+                    appearance: "dark",
+                  },
+                ],
+              },
+            },
+            {
+              version: 1,
+              type: "usageLimitSourcesUpdated",
+              payload: {
+                sources: [
+                  {
+                    id: UsageLimitSourceId.make("source-test"),
+                    kind: "cliproxy",
+                    label: "Test source",
+                    checkedAt: "2026-10-20T07:50:37.633Z",
+                    accounts: [],
+                  },
+                ],
+              },
+            },
+            snapshotEvent({
+              ...CONFIG,
+              lastEventLoopStall: {
+                detectedAt: "2026-10-20T07:50:37.633Z",
+                durationMs: 1000,
+                loadAverage: 1,
+                cpuCount: 8,
+              },
+            }),
+          ] satisfies ReadonlyArray<ServerConfigStreamEvent>) {
+            const projection = yield* h.send(event);
+            expect(projection.latestEvent).toBe(event);
+            if (event.type === "environmentThemesUpdated")
+              expect(projection.config.environmentThemes).toEqual(event.payload.themes);
+            if (event.type === "usageLimitSourcesUpdated")
+              expect(projection.config.usageLimitSources).toEqual(event.payload.sources);
+            yield* TestClock.adjust("10 seconds");
+          }
+        }),
+      );
+      expect(yield* Ref.get(saved)).toEqual([CONFIG]);
+    }),
+  );
+
   it.effect("caches the lists a cwd snapshot loaded for a catalog digest", () =>
     Effect.gen(function* () {
       const saved = yield* Ref.make<ReadonlyArray<ServerConfig>>([]);
