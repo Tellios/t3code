@@ -217,6 +217,10 @@ function ThreadServersList(props: ThreadServersPanelProps) {
     ...instances.map((instance): ServerRow => {
       const key = `nxtviron:${instance.ref}`;
       const port = nxtvironPort(instance);
+      const url =
+        instance.state !== "running"
+          ? null
+          : (instance.url ?? (port === null ? null : `http://localhost:${port}`));
       const stateLabel = NXTVIRON_STATE_LABEL[instance.state];
       return {
         key,
@@ -224,8 +228,8 @@ function ThreadServersList(props: ThreadServersPanelProps) {
         subtitle: ["nxtviron", instance.process, instance.branch ?? instance.id, stateLabel]
           .filter(Boolean)
           .join(" · "),
-        url: instance.state === "running" && port !== null ? `http://localhost:${port}` : null,
-        port: instance.state === "running" ? port : null,
+        url,
+        port: url !== null && isLoopbackHost(new URL(url).hostname) ? port : null,
         actions: canActOnInstances
           ? nxtvironInstanceActions(instance.state).map((action) => {
               const copy = NXTVIRON_ACTION_COPY[action];
