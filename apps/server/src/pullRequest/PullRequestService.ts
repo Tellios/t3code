@@ -998,11 +998,16 @@ export const make = Effect.gen(function* () {
   });
 
   const listWorkspaceProjects = (
-    filter: Pick<PullRequestListInput, "projectId" | "projectIds" | "host">,
+    filter: Pick<PullRequestListInput, "projectId" | "projectIds" | "host" | "involvement">,
   ): Effect.Effect<WorkspaceProjects, PullRequestError> =>
     Effect.flatMap(sharedProjectReads, (shared) => {
       if (shared === null || !shared.open) return readWorkspaceProjects(filter);
-      const key = JSON.stringify([filter.projectId, filter.projectIds, filter.host]);
+      const key = JSON.stringify([
+        filter.projectId,
+        filter.projectIds,
+        filter.host,
+        filter.involvement,
+      ]);
       const existing = shared.reads.get(key);
       if (existing !== undefined) return existing;
       return Effect.cached(readWorkspaceProjects(filter)).pipe(
@@ -1092,7 +1097,7 @@ export const make = Effect.gen(function* () {
   });
 
   const readWorkspaceProjects = Effect.fn("PullRequestService.readWorkspaceProjects")(function* (
-    filter: Pick<PullRequestListInput, "projectId" | "projectIds" | "host">,
+    filter: Pick<PullRequestListInput, "projectId" | "projectIds" | "host" | "involvement">,
   ): Effect.fn.Return<WorkspaceProjects, PullRequestError> {
     const topologyBefore = yield* projects.topologyRevision;
     syncTopologyRevision(topologyBefore);
@@ -1124,7 +1129,7 @@ export const make = Effect.gen(function* () {
     );
     // A multi-repository project's folder is usually not a repository itself: each tracked
     // repository stands in as the project, checked out at its own folder.
-    const expanded = (yield* Effect.forEach(
+    const repositoryProjects = (yield* Effect.forEach(
       withIdentities,
       (project) =>
         Effect.forEach(
@@ -1143,6 +1148,24 @@ export const make = Effect.gen(function* () {
         ).pipe(Effect.map((folders) => [project, ...folders.flat()])),
       { concurrency: REPOSITORY_CONCURRENCY },
     )).flat();
+    const expanded =
+      filter.involvement !== "assigned"
+        ? repositoryProjects
+        : (yield* Effect.forEach(
+            repositoryProjects,
+            (project) =>
+              repositoryIdentities.resolveAll(project.workspaceRoot).pipe(
+                Effect.map((identities) =>
+                  identities.length === 0
+                    ? [project]
+                    : identities.map((repositoryIdentity) => ({
+                        ...project,
+                        repositoryIdentity,
+                      })),
+                ),
+              ),
+            { concurrency: REPOSITORY_CONCURRENCY },
+          )).flat();
     const remoteHosts = yield* resolveRemoteHosts(expanded, filter);
     const supported: SupportedProject[] = [];
     const unimplemented = new Map<
@@ -1233,48 +1256,51 @@ export const make = Effect.gen(function* () {
           : indexed.filter((repo) => repo.host.toLowerCase() === normalizedFilterHost);
       return sameIndexedRepos(expected, reposByProjectId.get(projectId) ?? []);
     };
-    if (filter.projectId === undefined && filter.projectIds === undefined) {
-      if (filter.host === undefined) {
-        if (topologyStable) {
-          const observedAt = yield* Clock.currentTimeMillis;
-          indexedReposByProjectId = new Map(reposByProjectId);
-          fullWorkspaceRepoIndexObservedAt = observedAt;
-          fullWorkspaceRepoIndexTopologyRevision = topologyAfter;
-          fullWorkspaceProjectSignatures = new Map(
-            rawShells.map((project) => [project.id, projectTopologySignature(project)]),
-          );
-        } else {
-          clearFullWorkspaceRepoIndex();
+    if (filter.involvement !== "assigned") {
+      if (filter.projectId === undefined && filter.projectIds === undefined) {
+        if (filter.host === undefined) {
+          if (topologyStable) {
+            const observedAt = yield* Clock.currentTimeMillis;
+            indexedReposByProjectId = new Map(reposByProjectId);
+            fullWorkspaceRepoIndexObservedAt = observedAt;
+            fullWorkspaceRepoIndexTopologyRevision = topologyAfter;
+            fullWorkspaceProjectSignatures = new Map(
+              rawShells.map((project) => [project.id, projectTopologySignature(project)]),
+            );
+          } else {
+            clearFullWorkspaceRepoIndex();
+          }
+        } else if (fullWorkspaceRepoIndexObservedAt !== null) {
+          const sameTopology =
+            rawShells.length === fullWorkspaceProjectSignatures.size &&
+            rawShells.every(
+              (project) =>
+                fullWorkspaceProjectSignatures.get(project.id) ===
+                projectTopologySignature(project),
+            );
+          const sameRepos = rawShells.every((project) => projectReposMatchIndex(project.id));
+          if (!topologyStable || !sameTopology || !sameRepos) {
+            clearFullWorkspaceRepoIndex();
+          }
         }
       } else if (fullWorkspaceRepoIndexObservedAt !== null) {
-        const sameTopology =
-          rawShells.length === fullWorkspaceProjectSignatures.size &&
-          rawShells.every(
+        const requestedIds =
+          filter.projectId !== undefined ? [filter.projectId] : (filter.projectIds ?? []);
+        const returnedIds = new Set(rawShells.map((project) => project.id));
+        const topologyChanged =
+          !topologyStable ||
+          rawShells.some(
             (project) =>
-              fullWorkspaceProjectSignatures.get(project.id) === projectTopologySignature(project),
+              fullWorkspaceProjectSignatures.get(project.id) !== projectTopologySignature(project),
+          ) ||
+          requestedIds.some(
+            (projectId) =>
+              fullWorkspaceProjectSignatures.has(projectId) && !returnedIds.has(projectId),
           );
-        const sameRepos = rawShells.every((project) => projectReposMatchIndex(project.id));
-        if (!topologyStable || !sameTopology || !sameRepos) {
+        const reposChanged = rawShells.some((project) => !projectReposMatchIndex(project.id));
+        if (topologyChanged || reposChanged) {
           clearFullWorkspaceRepoIndex();
         }
-      }
-    } else if (fullWorkspaceRepoIndexObservedAt !== null) {
-      const requestedIds =
-        filter.projectId !== undefined ? [filter.projectId] : (filter.projectIds ?? []);
-      const returnedIds = new Set(rawShells.map((project) => project.id));
-      const topologyChanged =
-        !topologyStable ||
-        rawShells.some(
-          (project) =>
-            fullWorkspaceProjectSignatures.get(project.id) !== projectTopologySignature(project),
-        ) ||
-        requestedIds.some(
-          (projectId) =>
-            fullWorkspaceProjectSignatures.has(projectId) && !returnedIds.has(projectId),
-        );
-      const reposChanged = rawShells.some((project) => !projectReposMatchIndex(project.id));
-      if (topologyChanged || reposChanged) {
-        clearFullWorkspaceRepoIndex();
       }
     }
     return {
@@ -1755,6 +1781,25 @@ export const make = Effect.gen(function* () {
       {
         const viewer = viewers[project.host]!;
         const key = project.cursorKey;
+        if (
+          involvement === "assigned" &&
+          project.api.kind !== "github" &&
+          project.api.kind !== "gitlab"
+        ) {
+          return Effect.succeed({
+            key,
+            entries: [],
+            errors: [
+              {
+                projectId: project.project.id,
+                projectTitle: project.project.title,
+                message: "Assigned pull requests are not supported by this host.",
+              },
+            ],
+            truncated: false,
+            nextCursor: null,
+          });
+        }
         return project.api
           .listChangeRequests({
             cwd: project.project.workspaceRoot,
@@ -1868,7 +1913,11 @@ export const make = Effect.gen(function* () {
       const readAcross = first.api.listChangeRequestsAcross;
       const separately = () =>
         Effect.forEach(chunk, readRepository, { concurrency: REPOSITORY_CONCURRENCY });
-      if (readAcross === undefined) return separately();
+      if (
+        readAcross === undefined ||
+        (involvement === "assigned" && first.api.kind !== "github" && first.api.kind !== "gitlab")
+      )
+        return separately();
       const viewer = viewers[first.host]!;
       const cursor = cursorOf(first);
       return readAcross({
@@ -3126,20 +3175,21 @@ export const make = Effect.gen(function* () {
           );
         }
         return viewerPermissionsOf(project, input, "labelCandidates").pipe(
-          Effect.flatMap((viewer): Effect.Effect<PullRequestLabelCandidateList, PullRequestError> =>
-            viewer.labels === false
-              ? Effect.fail(
-                  new PullRequestOperationError({
-                    operation: "labelCandidates",
-                    detail: LABEL_CHANGE_REFUSAL,
-                  }),
-                )
-              : list({
-                  cwd: project.project.workspaceRoot,
-                  repository: project.repository,
-                  host: project.host,
-                  number: input.number,
-                }).pipe(Effect.mapError(toPullRequestError("labelCandidates"))),
+          Effect.flatMap(
+            (viewer): Effect.Effect<PullRequestLabelCandidateList, PullRequestError> =>
+              viewer.labels === false
+                ? Effect.fail(
+                    new PullRequestOperationError({
+                      operation: "labelCandidates",
+                      detail: LABEL_CHANGE_REFUSAL,
+                    }),
+                  )
+                : list({
+                    cwd: project.project.workspaceRoot,
+                    repository: project.repository,
+                    host: project.host,
+                    number: input.number,
+                  }).pipe(Effect.mapError(toPullRequestError("labelCandidates"))),
           ),
         );
       }),

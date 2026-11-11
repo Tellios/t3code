@@ -229,6 +229,93 @@ layer("GitLabPullRequestCli.layer", (it) => {
     }),
   );
 
+  it.effect("walks pages at a fixed size, because GitLab pages by offset", () =>
+    Effect.gen(function* () {
+      mockedExecute
+        .mockReturnValueOnce(Effect.succeed(output(mergeRequests(100, 1))))
+        .mockReturnValueOnce(Effect.succeed(output(mergeRequests(100, 101))));
+      const cli = yield* GitLabPullRequestCli.GitLabPullRequestCli;
+
+      const batch = yield* cli.listMergeRequests({
+        cwd: "/w",
+        repository: "acme/web",
+        state: "open",
+        involvement: "all",
+        viewer: "bilal",
+        limit: 150,
+      });
+
+      assert.strictEqual(batch.items.length, 150);
+      assert.isTrue(batch.truncated);
+      for (const index of [0, 1]) {
+        expect(argsOfCall(index)[1]).toContain("per_page=100");
+      }
+      expect(argsOfCall(0)[1]).toContain("page=1");
+      expect(argsOfCall(1)[1]).toContain("page=2");
+    }),
+  );
+
+  it.effect("asks GitLab for the labels, author and draft state it can filter on", () =>
+    Effect.gen(function* () {
+      mockedExecute.mockReturnValueOnce(Effect.succeed(output(mergeRequests(1, 1))));
+      const cli = yield* GitLabPullRequestCli.GitLabPullRequestCli;
+
+      yield* cli.listMergeRequests({
+        cwd: "/w",
+        repository: "acme/web",
+        state: "open",
+        involvement: "assigned",
+        viewer: "bilal",
+        limit: 10,
+        filters: {
+          labels: [["bug"], ["size:S", "size:XS"], ["a,b"], ["None"]],
+          excludedLabels: ["wontfix", "stale", "any"],
+          author: "@me",
+          draft: "only",
+          review: "approved",
+        },
+      });
+
+      const params = new URLSearchParams((argsOfCall(0)[1] ?? "").split("?")[1]);
+      expect(params.get("labels")).toBe("bug");
+      expect(params.get("not[labels]")).toBe("wontfix,stale");
+      expect(params.get("author_username")).toBe("bilal");
+      expect(params.get("assignee_username[]")).toBe("bilal");
+      expect(params.has("reviewer_username")).toBe(false);
+      expect(params.get("wip")).toBe("yes");
+      expect(params.get("approved_by_usernames[]")).toBe("Any");
+    }),
+  );
+
+  it.effect("narrows by approval only where GitLab returns every row the decision keeps", () =>
+    Effect.gen(function* () {
+      const cli = yield* GitLabPullRequestCli.GitLabPullRequestCli;
+      const reviews = ["none", "review-required", "changes-requested"] as const;
+      for (const review of reviews) {
+        mockedExecute.mockReturnValueOnce(Effect.succeed(output(mergeRequests(1, 1))));
+        yield* cli.listMergeRequests({
+          cwd: "/w",
+          repository: "acme/web",
+          state: "open",
+          involvement: "all",
+          viewer: "bilal",
+          limit: 10,
+          filters: { review },
+        });
+      }
+
+      const sent = reviews.map((_, call) => {
+        const params = new URLSearchParams((argsOfCall(call)[1] ?? "").split("?")[1]);
+        return [params.get("approved_by_ids[]"), params.get("approved_by_usernames[]")];
+      });
+      expect(sent).toEqual([
+        ["None", null],
+        [null, null],
+        [null, null],
+      ]);
+    }),
+  );
+
   it.effect(
     "lists through GraphQL with the filters GitLab narrows there, declaring only those",
     () =>
@@ -291,6 +378,17 @@ layer("GitLabPullRequestCli.layer", (it) => {
         });
         expect(graphqlRequestOf(1).variables).toMatchObject({ reviewerUsername: "bilal" });
         expect(graphqlRequestOf(1).variables).not.toHaveProperty("reviewStates");
+        yield* cli.listMergeRequests({
+          cwd: "/w",
+          repository: "acme/web",
+          state: "open",
+          involvement: "assigned",
+          viewer: "bilal",
+          limit: 10,
+          graphql: true,
+        });
+        expect(graphqlRequestOf(2).variables).toMatchObject({ assigneeUsername: "bilal" });
+        expect(graphqlRequestOf(2).variables).not.toHaveProperty("reviewerUsername");
       }),
   );
 

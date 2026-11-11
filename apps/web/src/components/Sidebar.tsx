@@ -2,6 +2,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { m } from "../i18n/messages";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
+import { AssignedPullRequestsPanel } from "./pullRequest/AssignedPullRequestsPanel";
 import { attachSidebarTree } from "../lib/sidebarTree";
 import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
@@ -4053,6 +4054,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               </SortableContext>
             </DndContext>
           ) : null}
+          {!isSearchingThreads ? <AssignedPullRequestsPanel threadRef={routeThreadRef} /> : null}
         </SidebarGroup>
       </SidebarContent>
       <SidebarChromeFooter />

@@ -34,6 +34,7 @@ export interface RepositoryIdentityResolverOptions {
 export class RepositoryIdentityResolver extends Context.Service<
   RepositoryIdentityResolver,
   {
+    readonly resolveAll: (cwd: string) => Effect.Effect<ReadonlyArray<RepositoryIdentity>>;
     readonly resolve: (
       cwd: string,
       options?: { readonly refresh?: boolean },
@@ -351,11 +352,9 @@ const resolveRepositoryIdentityCacheKey = Effect.fn("RepositoryIdentityResolver.
   },
 );
 
-const resolveRepositoryIdentityFromCacheKey = Effect.fn(
-  "RepositoryIdentityResolver.resolveFromCacheKey",
-)(function* (
+const readRepositoryRemotes = Effect.fn("RepositoryIdentityResolver.readRemotes")(function* (
   cacheKey: RepositoryIdentityCacheKey,
-): Effect.fn.Return<RepositoryIdentity | null, never, ProcessRunner.ProcessRunner> {
+) {
   const processRunner = yield* ProcessRunner.ProcessRunner;
   const env = gitEnv(yield* HostProcess.Platform);
   const runGit = (args: ReadonlyArray<string>) =>
@@ -375,16 +374,20 @@ const resolveRepositoryIdentityFromCacheKey = Effect.fn(
     { concurrency: "unbounded" },
   );
   if (remoteResult._tag === "None" || remoteResult.value.code !== 0) {
-    return null;
+    return { remotes: new Map<string, string>(), resolved: "" };
   }
-
-  // Exits 1 when no key matches.
   const resolved =
     configResult._tag === "Some" && configResult.value.code === 0 ? configResult.value.stdout : "";
-  const remotes = parseRemoteFetchUrls(
-    remoteResult.value.stdout,
-    parseConfiguredRemoteUrls(resolved),
-  );
+  return {
+    remotes: parseRemoteFetchUrls(remoteResult.value.stdout, parseConfiguredRemoteUrls(resolved)),
+    resolved,
+  };
+});
+
+const resolveRepositoryIdentityFromCacheKey = Effect.fn(
+  "RepositoryIdentityResolver.resolveFromCacheKey",
+)(function* (cacheKey: RepositoryIdentityCacheKey) {
+  const { remotes, resolved } = yield* readRepositoryRemotes(cacheKey);
   const remote = pickPrimaryRemote(remotes, resolved);
   if (!remote) return null;
   const originUrl = remotes.get("origin");
@@ -442,17 +445,47 @@ export const make = Effect.fn("RepositoryIdentityResolver.make")(function* (
     { capacity: cacheCapacity, timeToLive },
   );
 
+  const allIdentitiesCache = yield* Cache.makeWith(
+    (cacheKey: RepositoryIdentityCacheKey) =>
+      readRepositoryRemotes(cacheKey).pipe(
+        Effect.flatMap(({ remotes }) =>
+          Effect.forEach(
+            [...remotes],
+            ([remoteName, remoteUrl]) => {
+              const identity = buildRepositoryIdentity({
+                remoteName,
+                remoteUrl,
+                rootPath: cacheKey.rootPath,
+                originUrl: remotes.get("origin"),
+              });
+              return refine(identity).pipe(Effect.orElseSucceed(() => identity));
+            },
+            { concurrency: 4 },
+          ),
+        ),
+        Effect.provideService(ProcessRunner.ProcessRunner, processRunner),
+      ),
+    { capacity: cacheCapacity, timeToLive },
+  );
+  const resolveAll = Effect.fn("RepositoryIdentityResolver.resolveAll")(function* (cwd: string) {
+    const cacheKey = yield* Cache.get(repositoryRootCache, cwd);
+    return cacheKey === null ? [] : yield* Cache.get(allIdentitiesCache, cacheKey);
+  });
+
   const resolve: RepositoryIdentityResolver["Service"]["resolve"] = Effect.fnUntraced(
     function* (cwd, options) {
       if (options?.refresh) yield* Cache.invalidate(repositoryRootCache, cwd);
       const cacheKey = yield* Cache.get(repositoryRootCache, cwd);
       if (cacheKey === null) return null;
-      if (options?.refresh) yield* Cache.invalidate(repositoryIdentityCache, cacheKey);
+      if (options?.refresh) {
+        yield* Cache.invalidate(repositoryIdentityCache, cacheKey);
+        yield* Cache.invalidate(allIdentitiesCache, cacheKey);
+      }
       return yield* Cache.get(repositoryIdentityCache, cacheKey);
     },
   );
 
-  return RepositoryIdentityResolver.of({ resolve });
+  return RepositoryIdentityResolver.of({ resolve, resolveAll });
 });
 
 export const layer = Layer.effect(RepositoryIdentityResolver, make()).pipe(

@@ -276,6 +276,7 @@ function involvementFilters(input: {
       return [["--creator", input.viewer]];
     case "reviewing":
       return [["--reviewer", input.viewer], ...author];
+    case "assigned":
     case "all":
       return author;
   }

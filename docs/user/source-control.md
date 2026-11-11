@@ -81,6 +81,14 @@ Without a supported hosting integration, the link is saved but its status cannot
   - Watched threads stay in the **Working** section while checks run (or until merge/close if the agent is waiting to act) and never auto-settle.
   - Watching stops automatically on merge/close, Stop, settle/archive, 10 comment-only wakes in a row, or 8 consecutive read failures. Subagents cannot watch PRs—the parent thread watches instead.
 
+To keep track of PRs assigned to you, select a project in **Settings → Source control** and
+enable **Show assigned PRs in sidebar**. This is off by default. The sidebar combines open PRs
+from enabled projects, including drafts, across your environments. Assignment filtering is
+supported for GitHub and GitLab; each environment uses its signed-in account. Select a PR to
+open it in T3 Code or your browser, mark a draft ready, inspect failed CI logs, close it, or
+create a thread on its branch in a worktree. Turn the setting off to stop fetching that project's
+assigned PRs for the sidebar.
+
 ## GitHub stacks
 
 The Pull requests page displays stack layer positions and navigation:

@@ -1702,6 +1702,54 @@ layer("GitHubPullRequestApi.layer", (it) => {
     }),
   );
 
+  it.effect("fails a text search GitHub answers with a bad gateway, not with unfiltered rows", () =>
+    Effect.gen(function* () {
+      mockedExecute.mockImplementation((call) =>
+        Effect.succeed(
+          matches(call, "PullRequestSearch")
+            ? output('{"message":"Server Error"}', false, false, {}, 502)
+            : output(listedPullRequests(2, 1)),
+        ),
+      );
+      const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+
+      const error = yield* Effect.flip(
+        cli.listPullRequests({
+          cwd: "/w",
+          repository: "acme/web",
+          host: "github.com",
+          state: "open",
+          involvement: "all",
+          viewer: "bilal",
+          limit: 10,
+          query: "flaky",
+        }),
+      );
+
+      expect(error).toMatchObject({ _tag: "GitHubApiResponseError", status: 502 });
+      assert.isFalse(mockedExecute.mock.calls.some(([call]) => matches(call, "PullRequestList")));
+    }),
+  );
+
+  it.effect("queries assignees and keeps an empty assigned list empty", () =>
+    Effect.gen(function* () {
+      mockedExecute.mockReturnValueOnce(Effect.succeed(emptySearch()));
+      const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+      const batch = yield* cli.listPullRequests({
+        cwd: "/w",
+        repository: "acme/web",
+        host: "github.com",
+        state: "open",
+        involvement: "assigned",
+        viewer: "bilal",
+        limit: 10,
+      });
+      expect(searchOfCall(0)).toBe("is:pr is:open assignee:bilal sort:updated-desc repo:acme/web");
+      expect(batch.items).toEqual([]);
+      expect(mockedExecute.mock.calls).toHaveLength(1);
+    }),
+  );
+
   it.effect("keeps state and involvement filters on the search-free fallback", () =>
     Effect.gen(function* () {
       mockedExecute.mockReturnValueOnce(Effect.succeed(emptySearch()));

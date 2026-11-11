@@ -10,6 +10,7 @@ import {
   Minimize2Icon,
   PenLineIcon,
   UserLockIcon,
+  UserIcon,
 } from "lucide-react";
 import { msg, type Msg } from "gt-react";
 
@@ -30,6 +31,11 @@ export const INVOLVEMENT_TABS = [
     value: "authored",
     label: msg({ context: "pull request filter" })`Authored`,
     Icon: PenLineIcon,
+  },
+  {
+    value: "assigned",
+    label: msg({ context: "pull request filter" })`Assigned`,
+    Icon: UserIcon,
   },
 ] as const satisfies ReadonlyArray<Unresolved<PullRequestFilterOption<PullRequestInvolvement>>>;
 

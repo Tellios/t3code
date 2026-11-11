@@ -46,7 +46,11 @@ export const Route = createFileRoute("/_chat/pull-requests")({
   validateSearch: (raw: Record<string, unknown>): PullRequestsSearch => ({
     selectedUrl: searchString(raw.selectedUrl, 4096),
     involvement:
-      raw.involvement === "reviewing" || raw.involvement === "authored" ? raw.involvement : "all",
+      raw.involvement === "assigned" ||
+      raw.involvement === "reviewing" ||
+      raw.involvement === "authored"
+        ? raw.involvement
+        : "all",
     state:
       raw.state === "closed" || raw.state === "merged" || raw.state === "all" ? raw.state : "open",
     sort: SORT_OPTIONS.some((option) => option.value === raw.sort)
