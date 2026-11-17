@@ -8,6 +8,12 @@ Use a separate thread for each task. Choose **New worktree** when a task needs i
 - **Mobile**: **New thread** uses the current, filtered, or last-opened project. Disable **Settings → General → Use last project** to pick every time.
 - **Defaults**: New threads inherit your last model and mode unless the project sets its own model default.
 
+To try a different direction from an existing conversation, fork from an assistant
+response. On web and desktop, the fork shares all panel tabs with its source on
+that client, including live browser, terminal, and device sessions. Opening,
+reordering, or closing a tab affects both threads. The shared tabs survive reloads. Existing forks share tabs when you reopen the app;
+tabs already open in either thread are combined.
+
 ### Start without a project
 
 Threads don't require a project. Pick **No project** (or press `mod+alt+n` on web/desktop) to start a scratch thread in `~/.t3/scratch/<date>-<slug>-<id>`.

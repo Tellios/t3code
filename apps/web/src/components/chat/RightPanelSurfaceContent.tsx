@@ -22,6 +22,7 @@ import type { SideChatParentPanel } from "../../lib/sideChatPane";
 import {
   type FileTabMode,
   type RightPanelSurface,
+  panelSurfaceThreadRef,
   useRightPanelStore,
 } from "../../rightPanelStore";
 import {
@@ -109,7 +110,7 @@ export function RightPanelSurfaceContent(props: {
         <Suspense fallback={null}>
           <PreviewPanel
             mode="embedded"
-            threadRef={threadRef}
+            threadRef={panelSurfaceThreadRef(threadRef, surface)}
             tabId={surface.resourceId}
             configuredUrls={getConfiguredPreviewUrls(props.previewScripts)}
             visible={visible}
@@ -122,7 +123,7 @@ export function RightPanelSurfaceContent(props: {
         <PersistentThreadTerminalPanel
           {...props.terminal}
           visible={visible}
-          threadRef={threadRef}
+          threadRef={panelSurfaceThreadRef(threadRef, surface)}
           surface={surface}
         />
       );
@@ -280,7 +281,7 @@ export function RightPanelSurfaceContent(props: {
         <Suspense fallback={null}>
           <DevicePanel
             mode="embedded"
-            threadRef={threadRef}
+            threadRef={panelSurfaceThreadRef(threadRef, surface)}
             key={surface.id}
             surface={surface}
             visible={visible}

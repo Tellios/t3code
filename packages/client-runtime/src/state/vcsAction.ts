@@ -116,7 +116,7 @@ export class VcsActionRemoteFailureError extends Schema.TaggedError<VcsActionRem
     environmentId: EnvironmentId,
     cwd: Schema.String,
     phase: Schema.NullOr(GitActionProgressPhase),
-    remoteMessageLength: Schema.Number,
+    remoteMessage: Schema.String,
   },
 ) {
   override get message(): string {
@@ -124,11 +124,12 @@ export class VcsActionRemoteFailureError extends Schema.TaggedError<VcsActionRem
   }
 
   get i18nMessage(): MarkedText {
-    return [
+    const failure =
       this.phase === null
         ? msg`Source control action '${{ action: this.action }}' failed during execution.`
-        : msg`Source control action '${{ action: this.action }}' failed during ${{ phase: this.phase }}.`,
-    ];
+        : msg`Source control action '${{ action: this.action }}' failed during ${{ phase: this.phase }}.`;
+    // The server's message stays verbatim; only the framing is translated.
+    return this.remoteMessage.trim() ? [failure, this.remoteMessage] : [failure];
   }
 }
 
@@ -341,6 +342,9 @@ export function consumeVcsActionProgress<E, R>(
         }
         return input.onProgress(normalized);
       }),
+      Effect.catch((error) =>
+        terminalEvent?.kind === "action_failed" ? Effect.void : Effect.fail(error),
+      ),
       // A finished action's result stands even if the connection drops before the closing reply.
       Effect.catchCause((cause) =>
         terminalEvent?.kind === "action_finished" ? Effect.void : Effect.failCause(cause),
@@ -358,7 +362,7 @@ export function consumeVcsActionProgress<E, R>(
               environmentId: input.target.environmentId,
               cwd: input.target.cwd,
               phase: terminalEvent.phase,
-              remoteMessageLength: terminalEvent.message.length,
+              remoteMessage: terminalEvent.message,
             }),
           );
         }

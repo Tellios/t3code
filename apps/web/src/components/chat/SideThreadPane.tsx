@@ -105,9 +105,12 @@ export default function SideThreadPane(props: {
   const canAddToChat = shell !== null && shell.latestUserMessageAt !== null;
   const addToChat = () => {
     if (!canAddToChat) return;
+    const contextParentRef = shell.lineage.parentThreadId
+      ? scopeThreadRef(parentRef.environmentId, shell.lineage.parentThreadId)
+      : parentRef;
     useComposerDraftStore
       .getState()
-      .addThreadContexts(parentRef, [threadContextRecord(threadRef, shell.title)], {
+      .addThreadContexts(contextParentRef, [threadContextRecord(threadRef, shell.title)], {
         insertAtCaret: false,
       });
   };

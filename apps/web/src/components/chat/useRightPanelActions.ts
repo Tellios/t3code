@@ -27,6 +27,7 @@ import { type ThreadPanelPresentation } from "../../rightPanelLayout";
 import {
   selectThreadPanelOpen,
   type FileTabMode,
+  panelSurfaceThreadRef,
   type RightPanelSurface,
   useRightPanelStore,
   withPullRequestUrlHost,
@@ -198,12 +199,18 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     if (activeThreadRef) {
       const source = panelSurfaceMiniPlayerSource(activeRightPanelSurface);
       if (source) {
-        floatPanelSurfaceOnClose(activeThreadRef, source, {
-          autoShowFloatingPreview: getClientSettings().browserAutoShowFloatingPreview,
-          previewState: activePreviewState,
-          deviceState:
-            source.kind === "device" ? readLoadedDeviceState(activeThreadRef.environmentId) : null,
-        });
+        floatPanelSurfaceOnClose(
+          panelSurfaceThreadRef(activeThreadRef, activeRightPanelSurface),
+          source,
+          {
+            autoShowFloatingPreview: getClientSettings().browserAutoShowFloatingPreview,
+            previewState: activePreviewState,
+            deviceState:
+              source.kind === "device"
+                ? readLoadedDeviceState(activeThreadRef.environmentId)
+                : null,
+          },
+        );
       }
       useRightPanelStore.getState().setMaximized(activeThreadRef, false);
       useRightPanelStore.getState().close(activeThreadRef);
@@ -219,8 +226,14 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     if (!canOperatePreview) return;
     const activeTabId = activePreviewState.activeTabId;
     if (activeTabId) {
-      useRightPanelStore.getState().openBrowser(activeThreadRef, activeTabId);
-      dockFloatingPreviewInPanel(activeThreadRef);
+      useRightPanelStore
+        .getState()
+        .openBrowser(
+          activeThreadRef,
+          activeTabId,
+          activePreviewState.sessions[activeTabId]?.threadId,
+        );
+      dockFloatingPreviewInPanel(panelSurfaceThreadRef(activeThreadRef, activeRightPanelSurface));
     } else {
       createBrowserSurface();
     }
@@ -231,10 +244,10 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     useRightPanelStore.getState().activateSurface(activeThreadRef, surface.id);
     dockFloatingPreviewInPanel(activeThreadRef);
     if (surface.kind === "preview" && surface.resourceId) {
-      setActivePreviewTab(activeThreadRef, surface.resourceId);
+      setActivePreviewTab(panelSurfaceThreadRef(activeThreadRef, surface), surface.resourceId);
     }
     if (surface.kind === "terminal") {
-      focusTerminal(activeThreadRef, surface.activeTerminalId);
+      focusTerminal(panelSurfaceThreadRef(activeThreadRef, surface), surface.activeTerminalId);
     }
     if (surface.kind === "thread") {
       const kind = sideThreadKindOf(
