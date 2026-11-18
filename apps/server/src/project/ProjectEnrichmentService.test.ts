@@ -273,6 +273,7 @@ it.effect(
       const resolveCalls = yield* Ref.make(0);
       const layerMetadata = Layer.merge(
         Layer.succeed(RepositoryIdentityResolver.RepositoryIdentityResolver, {
+          resolveAll: () => Effect.succeed([]),
           resolve: (workspaceRoot) =>
             Effect.gen(function* () {
               if ((yield* Ref.updateAndGet(resolveCalls, (count) => count + 1)) > 1) {
