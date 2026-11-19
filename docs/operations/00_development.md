@@ -80,6 +80,10 @@ vp run dist:desktop:win
 
 Run `vp run dist:desktop:artifact --help` for `--arch`, `--signed`, and `--keep-stage`.
 
+For a local Linux build on a host with glibc newer than the release ceiling, set
+`T3CODE_DESKTOP_ALLOW_NEWER_GLIBC=1`. The build still records the detected glibc requirement
+in the Debian package. Release CI enforces the ceiling.
+
 ### Linux AppImage prerequisites
 
 Build on Linux (the browser-secret helper links against `libsecret`). Install Rust stable (`rustup`), C/C++ build tools, `libsecret` dev headers, `pkg-config`, ImageMagick, and Electron runtime libs (`gtk3`, `nss`, `alsa`, `gbm`):
