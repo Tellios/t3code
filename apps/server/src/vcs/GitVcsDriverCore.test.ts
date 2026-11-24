@@ -8761,9 +8761,13 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
       }),
     );
 
-    it.effect.each([false])(
-      "pushes with upstream setup and skips when already up to date (autoSetupMerge=%s)",
-      (autoSetupMerge) =>
+    it.effect.each([
+      { autoSetupMerge: false, restrictedFetch: false },
+      { autoSetupMerge: true, restrictedFetch: false },
+      { autoSetupMerge: false, restrictedFetch: true },
+    ])(
+      "pushes with upstream setup and skips when already up to date (autoSetupMerge=$autoSetupMerge, restrictedFetch=$restrictedFetch)",
+      ({ autoSetupMerge, restrictedFetch }) =>
         Effect.gen(function* () {
           const cwd = yield* makeTmpDir();
           const remote = yield* makeTmpDir("git-remote-");
@@ -8773,6 +8777,14 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           }
           yield* git(remote, ["init", "--bare"]);
           yield* git(cwd, ["remote", "add", "origin", remote]);
+          if (restrictedFetch) {
+            yield* git(cwd, [
+              "config",
+              "remote.origin.fetch",
+              `+refs/heads/${initialBranch}:refs/remotes/origin/${initialBranch}`,
+            ]);
+            yield* git(cwd, ["push", "origin", initialBranch]);
+          }
           yield* (yield* GitVcsDriver.GitVcsDriver).createRef({
             cwd,
             refName: "feature/push",
