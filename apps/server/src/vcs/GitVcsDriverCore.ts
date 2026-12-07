@@ -2189,7 +2189,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       const fetchCwd =
         path.basename(gitCommonDir) === ".git" ? path.dirname(gitCommonDir) : gitCommonDir;
       const gitDirArgs = ["--git-dir", gitCommonDir];
-      const before = yield* resolveDefaultBranchName(fetchCwd, remoteName, gitDirArgs);
+      const before = yield* readRemoteDefaultBranchName(fetchCwd, remoteName, gitDirArgs);
       // Fails without writing when the remote's new default has not been fetched yet.
       yield* executeGit(
         "GitVcsDriver.refreshRemoteHead",
@@ -2201,7 +2201,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           timeoutMs: Duration.toMillis(STATUS_UPSTREAM_REFRESH_TIMEOUT),
         },
       );
-      if ((yield* resolveDefaultBranchName(fetchCwd, remoteName, gitDirArgs)) === before) return;
+      if ((yield* readRemoteDefaultBranchName(fetchCwd, remoteName, gitDirArgs)) === before) return;
       yield* invalidateListRefsSnapshots(gitCommonDir, currentListRefsGeneration(gitCommonDir));
       yield* Cache.invalidate(defaultBranchCache, gitCommonDir);
     },
@@ -4187,22 +4187,19 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         ).pipe(
           Effect.orElseSucceed(() => false),
           Effect.flatMap((hasRemote) =>
-            getDefaultBranchOverride(cwd)
-              .pipe(
-                Effect.flatMap((override) =>
-                  override !== null
-                    ? Effect.succeed(override)
-                    : hasRemote
-                      ? statusCacheKey
-                        ? Cache.get(defaultBranchCache, statusCacheKey)
-                        : resolvePrimaryDefaultBranchName(cwd)
-                      : Effect.succeed(null),
-                ),
-              )
-              .pipe(
-                Effect.orElseSucceed(() => null),
-                Effect.map((defaultBranch) => [hasRemote, defaultBranch] as const),
+            getDefaultBranchOverride(cwd).pipe(
+              Effect.flatMap((override) =>
+                override !== null
+                  ? Effect.succeed(override)
+                  : hasRemote
+                    ? statusCacheKey
+                      ? Cache.get(defaultBranchCache, statusCacheKey)
+                      : resolvePrimaryDefaultBranchName(cwd)
+                    : Effect.succeed(null),
               ),
+              Effect.orElseSucceed(() => null),
+              Effect.map((defaultBranch) => [hasRemote, defaultBranch] as const),
+            ),
           ),
         ),
         indexPath ? saveIndexRefresh(cwd, path.resolve(cwd, indexPath)) : Effect.void,
@@ -8042,7 +8039,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     const defaultBranch =
       fallbackRemoteName === null
         ? originDefaultBranch
-        : yield* resolveDefaultBranchName(fetchCwd, fallbackRemoteName, gitDirArgs);
+        : yield* readRemoteDefaultBranchName(fetchCwd, fallbackRemoteName, gitDirArgs);
     const defaultRemoteName = fallbackRemoteName ?? "origin";
     const localBranches: Array<{ readonly ref: VcsRef; readonly lastCommit: number }> = [];
     const remoteBranches: Array<{ readonly ref: VcsRef; readonly lastCommit: number }> = [];

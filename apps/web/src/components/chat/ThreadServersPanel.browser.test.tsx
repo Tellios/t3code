@@ -178,6 +178,7 @@ it("offers each nxtviron instance the actions its state allows", async () => {
 
   await vi.waitFor(() =>
     expect(actionNames()).toEqual([
+      "Forward localhost:4100 to this machine",
       "Restart api#main",
       "Stop api#main",
       "Resume web#main",

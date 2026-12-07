@@ -12,6 +12,7 @@ import {
   type ScopedThreadRef,
   type PreviewSessionSnapshot,
   type ServerSettings,
+  ThreadId,
 } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
@@ -26,6 +27,7 @@ import { useDiffPanelStore } from "../../diffPanelStore";
 import { type ThreadPanelPresentation } from "../../rightPanelLayout";
 import {
   selectThreadPanelOpen,
+  sharedRightPanelRef,
   type FileTabMode,
   panelSurfaceThreadRef,
   type RightPanelSurface,
@@ -198,7 +200,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   const closePreviewPanel = () => {
     if (activeThreadRef) {
       const source = panelSurfaceMiniPlayerSource(activeRightPanelSurface);
-      if (source) {
+      if (source && activeRightPanelSurface) {
         floatPanelSurfaceOnClose(
           panelSurfaceThreadRef(activeThreadRef, activeRightPanelSurface),
           source,
@@ -226,14 +228,13 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     if (!canOperatePreview) return;
     const activeTabId = activePreviewState.activeTabId;
     if (activeTabId) {
-      useRightPanelStore
-        .getState()
-        .openBrowser(
-          activeThreadRef,
-          activeTabId,
-          activePreviewState.sessions[activeTabId]?.threadId,
-        );
-      dockFloatingPreviewInPanel(panelSurfaceThreadRef(activeThreadRef, activeRightPanelSurface));
+      const ownerThreadId = activePreviewState.sessions[activeTabId]?.threadId;
+      useRightPanelStore.getState().openBrowser(activeThreadRef, activeTabId, ownerThreadId);
+      dockFloatingPreviewInPanel(
+        ownerThreadId
+          ? scopeThreadRef(activeThreadRef.environmentId, ThreadId.make(ownerThreadId))
+          : sharedRightPanelRef(activeThreadRef),
+      );
     } else {
       createBrowserSurface();
     }
@@ -242,7 +243,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   const activateRightPanelSurface = (surface: RightPanelSurface) => {
     if (!activeThreadRef) return;
     useRightPanelStore.getState().activateSurface(activeThreadRef, surface.id);
-    dockFloatingPreviewInPanel(activeThreadRef);
+    dockFloatingPreviewInPanel(panelSurfaceThreadRef(activeThreadRef, surface));
     if (surface.kind === "preview" && surface.resourceId) {
       setActivePreviewTab(panelSurfaceThreadRef(activeThreadRef, surface), surface.resourceId);
     }

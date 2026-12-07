@@ -85,34 +85,31 @@ const serverKey = (server: DiscoveredLocalServer) => `${server.pid}:${server.por
 const nxtvironPort = (instance: NxtvironInstance) =>
   instance.ports.http ?? Object.values(instance.ports)[0] ?? null;
 
-const NXTVIRON_STATE_LABEL: Record<NxtvironInstance["state"], string> = {
-  running: msg("Running", { $context: "dev environment instance state" }),
-  stopped: msg("Paused", { $context: "dev environment instance state" }),
-  missing: msg("Missing", { $context: "dev environment instance state" }),
-  unavailable: msg("Unavailable", { $context: "dev environment instance state" }),
+const NXTVIRON_STATE_LABEL = {
+  running: msg({ context: "dev environment instance state" })`Running`,
+  stopped: msg({ context: "dev environment instance state" })`Paused`,
+  missing: msg({ context: "dev environment instance state" })`Missing`,
+  unavailable: msg({ context: "dev environment instance state" })`Unavailable`,
 };
 
-const NXTVIRON_ACTION_COPY: Record<
-  NxtvironInstanceAction,
-  { readonly label: string; readonly tooltip: string; readonly failure: string }
-> = {
+const NXTVIRON_ACTION_COPY = {
   stop: {
-    label: msg("Stop {ref}"),
+    label: (ref: string) => msg`Stop ${{ ref }}`,
     tooltip: msg("Stop instance"),
     failure: msg("Could not stop instance"),
   },
   resume: {
-    label: msg("Resume {ref}"),
+    label: (ref: string) => msg`Resume ${{ ref }}`,
     tooltip: msg("Resume instance"),
     failure: msg("Could not resume instance"),
   },
   restart: {
-    label: msg("Restart {ref}"),
+    label: (ref: string) => msg`Restart ${{ ref }}`,
     tooltip: msg("Restart instance"),
     failure: msg("Could not restart instance"),
   },
   delete: {
-    label: msg("Delete {ref}"),
+    label: (ref: string) => msg`Delete ${{ ref }}`,
     tooltip: msg("Delete instance"),
     failure: msg("Could not delete instance"),
   },
@@ -205,8 +202,8 @@ function ThreadServersList(props: ThreadServersPanelProps) {
           title: `localhost:${server.port}`,
           subtitle: [
             server.terminal === null
-              ? gt("Agent", { $context: "who started a dev server" })
-              : gt("Terminal", { $context: "who started a dev server" }),
+              ? gt({ context: "who started a dev server" })`Agent`
+              : gt({ context: "who started a dev server" })`Terminal`,
             server.processName,
           ]
             .filter(Boolean)
@@ -218,8 +215,8 @@ function ThreadServersList(props: ThreadServersPanelProps) {
               ? [
                   {
                     id: `${key}:stop`,
-                    label: gt("Stop localhost:{port}", { port: server.port }),
-                    tooltip: gt("Stop server"),
+                    label: gt`Stop localhost:${{ port: server.port }}`,
+                    tooltip: gt`Stop server`,
                     destructive: true,
                     icon: "stop",
                     run: async () => {
@@ -228,10 +225,7 @@ function ThreadServersList(props: ThreadServersPanelProps) {
                         input: { pid, port: server.port },
                       });
                       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-                        reportFailure(
-                          gt("Could not stop server"),
-                          squashAtomCommandFailure(result),
-                        );
+                        reportFailure(gt`Could not stop server`, squashAtomCommandFailure(result));
                       }
                     },
                   },
@@ -259,7 +253,7 @@ function ThreadServersList(props: ThreadServersPanelProps) {
               const copy = NXTVIRON_ACTION_COPY[action];
               return {
                 id: `${key}:${action}`,
-                label: resolveMessage(copy.label, { ref: instance.ref }),
+                label: resolveMessage(copy.label(instance.ref)),
                 tooltip: resolveMessage(copy.tooltip),
                 destructive: action === "stop" || action === "delete",
                 icon: action,

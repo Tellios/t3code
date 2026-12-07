@@ -430,10 +430,8 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                   {projectSelected ? (
                     <SettingsSwitchRow
                       icon={PullRequestGlyph.merged}
-                      label={gt("Show assigned PRs in sidebar")}
-                      subtitle={gt(
-                        "Fetch open pull requests assigned to you from this project and show them beneath Settled.",
-                      )}
+                      label={gt`Show assigned PRs in sidebar`}
+                      subtitle={gt`Fetch open pull requests assigned to you from this project and show them beneath Settled.`}
                       value={uniform("showAssignedPullRequests")}
                       disabled={disabledFor("showAssignedPullRequests")}
                       onValueChange={(showAssignedPullRequests) =>

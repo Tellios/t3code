@@ -49,7 +49,7 @@ import { isNonRepositoryGitStderr, makeGitVcsDriverCore } from "./GitVcsDriverCo
 import * as GitVcsDriver from "./GitVcsDriver.ts";
 import { VcsAutomaticFetchInterval } from "./VcsAutomaticFetchInterval.ts";
 import * as DefaultBranchPolicy from "./DefaultBranchPolicy.ts";
-import { gitConfigEnv, unsetInheritedRepositoryEnv } from "./VcsProcess.ts";
+import { unsetInheritedRepositoryEnv } from "./VcsProcess.ts";
 
 const encodeGitCommandError = Schema.encodeEffect(Schema.fromJsonString(GitCommandError));
 const decodeVcsRef = Schema.decodeUnknownSync(VcsRef);

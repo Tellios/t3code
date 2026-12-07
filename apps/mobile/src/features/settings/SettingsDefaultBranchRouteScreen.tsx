@@ -67,14 +67,14 @@ export function DefaultBranchSettingsRow(props: { readonly disabled: boolean }) 
   return (
     <SettingsRow
       icon="arrow.triangle.branch"
-      label={gt("Default branch")}
+      label={gt`Default branch`}
       value={
         mixed
-          ? gt("Mixed", { $context: "projects have different values for a setting" })
+          ? gt({ context: "projects have different values for a setting" })`Mixed`
           : value === null
-            ? gt("Automatic", { $context: "default branch setting" })
+            ? gt({ context: "default branch setting" })`Automatic`
             : unavailable
-              ? gt("{branch} (unavailable)", { branch: value })
+              ? gt`${{ branch: value }} (unavailable)`
               : value
       }
       disabled={props.disabled}
@@ -107,14 +107,14 @@ export function SettingsDefaultBranchRouteScreen() {
   };
   return (
     <BranchPickerScreen
-      title={gt("Default branch")}
+      title={gt`Default branch`}
       project={project}
       branches={defaultBranchOptions(branches.refs, branches.data?.primaryRemoteName ?? null)}
       selectedBranchName={mixed ? "" : (reference?.settings.defaultBranch ?? "")}
       query={query}
       onQueryChange={setQuery}
       loading={query !== debouncedQuery || (branches.isPending && branches.data === null)}
-      error={project ? branches.error : gt("This project is no longer available.")}
+      error={project ? branches.error : gt`This project is no longer available.`}
       refreshing={branches.isFetchingNextPage}
       hasMore={branches.data?.nextCursor != null}
       onRefresh={branches.refresh}
@@ -130,8 +130,8 @@ export function SettingsDefaultBranchRouteScreen() {
             </T>
           </Text>
           <ListChoiceRow
-            label={gt("Automatic", { $context: "default branch setting" })}
-            description={gt("Follow the repository's default branch.")}
+            label={gt({ context: "default branch setting" })`Automatic`}
+            description={gt`Follow the repository's default branch.`}
             selected={!mixed && reference?.settings.defaultBranch === null}
             disabled={disabled || saving}
             onPress={() => void select(null)}

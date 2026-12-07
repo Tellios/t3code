@@ -449,19 +449,31 @@ export const make = Effect.fn("RepositoryIdentityResolver.make")(function* (
     (cacheKey: RepositoryIdentityCacheKey) =>
       readRepositoryRemotes(cacheKey).pipe(
         Effect.flatMap(({ remotes }) =>
-          Effect.forEach(
-            [...remotes],
-            ([remoteName, remoteUrl]) => {
-              const identity = buildRepositoryIdentity({
-                remoteName,
-                remoteUrl,
-                rootPath: cacheKey.rootPath,
-                originUrl: remotes.get("origin"),
-              });
-              return refine(identity).pipe(Effect.orElseSucceed(() => identity));
-            },
-            { concurrency: 4 },
-          ),
+          Effect.gen(function* () {
+            const originUrl = remotes.get("origin");
+            const originKeyUrl =
+              originUrl === undefined ? undefined : yield* sshResolvedRemoteUrl(originUrl);
+            return yield* Effect.forEach(
+              [...remotes],
+              ([remoteName, remoteUrl]) =>
+                Effect.gen(function* () {
+                  const keyUrl =
+                    remoteUrl === originUrl && originKeyUrl !== undefined
+                      ? originKeyUrl
+                      : yield* sshResolvedRemoteUrl(remoteUrl);
+                  const identity = buildRepositoryIdentity({
+                    remoteName,
+                    remoteUrl,
+                    keyUrl,
+                    rootPath: cacheKey.rootPath,
+                    originUrl,
+                    originKeyUrl,
+                  });
+                  return yield* refine(identity).pipe(Effect.orElseSucceed(() => identity));
+                }),
+              { concurrency: 4 },
+            );
+          }),
         ),
         Effect.provideService(ProcessRunner.ProcessRunner, processRunner),
       ),

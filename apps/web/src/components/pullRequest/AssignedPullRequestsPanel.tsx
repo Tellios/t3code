@@ -69,7 +69,7 @@ export function AssignedPullRequestsPanel({ threadRef }: { threadRef: ScopedThre
     ...(list.data?.errors.map((error) => `${error.projectTitle}: ${error.message}`) ?? []),
   ].filter(Boolean);
   return (
-    <section aria-label={gt("Assigned pull requests")} data-thread-selection-safe>
+    <section aria-label={gt`Assigned pull requests`} data-thread-selection-safe>
       <CollapsibleSectionHeader
         expanded={expanded}
         onClick={() => setExpanded(!expanded)}
@@ -217,7 +217,7 @@ function AssignedPullRequestRow({
     try {
       await readLocalApi()?.shell.openExternal(url);
     } catch {
-      toastManager.add({ type: "error", title: gt("Could not open link") });
+      toastManager.add({ type: "error", title: gt`Could not open link` });
     }
   };
   const checks = entry.checksState ? pullRequestChecksStatePresentation(entry.checksState) : null;
@@ -244,26 +244,26 @@ function AssignedPullRequestRow({
             <span className="flex flex-wrap items-center gap-x-2 text-xs text-sidebar-muted-foreground">
               <span>
                 {entry.isDraft
-                  ? gt("Draft", { $context: "pull request state" })
-                  : gt("Open", { $context: "pull request state" })}
+                  ? gt({ context: "pull request state" })`Draft`
+                  : gt({ context: "pull request state" })`Open`}
               </span>
               <span className={checks?.toneClassName}>
                 {entry.checksState === "passing"
-                  ? gt("CI passing")
+                  ? gt`CI passing`
                   : entry.checksState === "failing"
-                    ? gt("CI failing")
+                    ? gt`CI failing`
                     : entry.checksState === "pending"
-                      ? gt("CI pending")
-                      : gt("CI unknown")}
+                      ? gt`CI pending`
+                      : gt`CI unknown`}
               </span>
               <span>
                 {entry.reviewDecision === "approved"
-                  ? gt("Approved", { $context: "review outcome" })
+                  ? gt({ context: "review outcome" })`Approved`
                   : entry.reviewDecision === "changes-requested"
-                    ? gt("Changes requested")
+                    ? gt`Changes requested`
                     : entry.reviewDecision === "review-required"
-                      ? gt("Not approved")
-                      : gt("Review unknown")}
+                      ? gt`Not approved`
+                      : gt`Review unknown`}
               </span>
             </span>
           </span>
@@ -285,15 +285,15 @@ function AssignedPullRequestRow({
                   }}
                 >
                   {failedChecks.length === 1
-                    ? gt("Go to CI logs")
-                    : gt("CI logs: {check}", { check: check.name })}
+                    ? gt`Go to CI logs`
+                    : gt`CI logs: ${{ check: check.name }}`}
                 </MenuItem>
               ))
             ) : (
               <MenuItem disabled>
                 {checkQuery.isPending
-                  ? gt("Go to CI logs (loading…)")
-                  : gt("Go to CI logs (unavailable)")}
+                  ? gt`Go to CI logs (loading…)`
+                  : gt`Go to CI logs (unavailable)`}
               </MenuItem>
             )
           ) : null}
@@ -307,7 +307,7 @@ function AssignedPullRequestRow({
             <AssignedPullRequestCheckoutItem
               project={projects[0]}
               url={entry.url}
-              label={gt("Create thread")}
+              label={gt`Create thread`}
             />
           ) : projects.length > 1 ? (
             <Menu>

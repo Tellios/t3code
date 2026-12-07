@@ -80,9 +80,7 @@ export function AssignedPullRequestsPanel() {
           {list.data.errors.length > 0 ? (
             <Pressable onPress={list.onRefresh} accessibilityRole="button">
               <Text className="px-2 py-2 text-xs text-destructive">
-                {gt("{errors} Tap to retry.", {
-                  errors: list.data.errors.map((error) => error.message).join(" "),
-                })}
+                {gt`${{ errors: list.data.errors.map((error) => error.message).join(" ") }} Tap to retry.`}
               </Text>
             </Pressable>
           ) : null}
@@ -153,8 +151,8 @@ function AssignedPullRequestRow({
     if (result._tag === "Failure") {
       const error = squashAtomCommandFailure(result);
       Dialog.alert(
-        gt("Couldn't load CI logs"),
-        error instanceof Error ? error.message : gt("Try again."),
+        gt`Couldn't load CI logs`,
+        error instanceof Error ? error.message : gt`Try again.`,
       );
       return;
     }
@@ -166,8 +164,8 @@ function AssignedPullRequestRow({
       return;
     }
     Dialog.alert(
-      gt("CI logs"),
-      checks.length ? gt("Choose a failed check.") : gt("No failed check links are available."),
+      gt`CI logs`,
+      checks.length ? gt`Choose a failed check.` : gt`No failed check links are available.`,
       [
         ...checks.map((check) => ({
           text: check.name,
@@ -175,7 +173,7 @@ function AssignedPullRequestRow({
             if (check.url) void Linking.openURL(check.url);
           },
         })),
-        { text: gt("Cancel"), style: "cancel" },
+        { text: gt`Cancel`, style: "cancel" },
       ],
     );
   };
@@ -200,7 +198,7 @@ function AssignedPullRequestRow({
       if (result._tag === "Failure") throw squashAtomCommandFailure(result);
       if (!result.value.isOnPullRequestHead)
         throw new Error(
-          gt("The checkout is not on the pull request head. Open the PR to inspect its checkout."),
+          gt`The checkout is not on the pull request head. Open the PR to inspect its checkout.`,
         );
       await waitForComposerDraftsLoaded();
       const draftId = createNewTaskDraft({
@@ -221,8 +219,8 @@ function AssignedPullRequestRow({
     if (outcome._tag === "Failure") {
       const error = squashAtomCommandFailure(outcome);
       Dialog.alert(
-        gt("Couldn't create a thread"),
-        error instanceof Error ? error.message : gt("Try again."),
+        gt`Couldn't create a thread`,
+        error instanceof Error ? error.message : gt`Try again.`,
       );
     }
   };
@@ -233,17 +231,17 @@ function AssignedPullRequestRow({
       ? [
           {
             id: "ready",
-            title: gt("Mark ready for review"),
+            title: gt`Mark ready for review`,
             attributes: { disabled: !can("ready") },
           },
         ]
       : []),
-    ...(entry.checksState === "failing" ? [{ id: "ci", title: gt("Go to CI logs") }] : []),
-    { id: "open", title: gt("Open", { $context: "verb, opens the pull request" }) },
-    { id: "provider", title: gt("Open in Browser") },
+    ...(entry.checksState === "failing" ? [{ id: "ci", title: gt`Go to CI logs` }] : []),
+    { id: "open", title: gt({ context: "verb, opens the pull request" })`Open` },
+    { id: "provider", title: gt`Open in Browser` },
     {
       id: "create",
-      title: preparing ? gt("Preparing checkout…") : gt("Create thread"),
+      title: preparing ? gt`Preparing checkout…` : gt`Create thread`,
       attributes: { disabled: !projects.length || preparing },
       ...(projects.length > 1
         ? {
@@ -269,7 +267,7 @@ function AssignedPullRequestRow({
     },
     {
       id: "close",
-      title: gt("Close PR"),
+      title: gt`Close PR`,
       attributes: { destructive: true, disabled: !can("close") },
     },
   ];
@@ -295,22 +293,22 @@ function AssignedPullRequestRow({
         <Text className="text-xs text-muted-foreground">
           {[
             entry.isDraft
-              ? gt("Draft", { $context: "pull request state" })
-              : gt("Open", { $context: "pull request state" }),
+              ? gt({ context: "pull request state" })`Draft`
+              : gt({ context: "pull request state" })`Open`,
             entry.checksState === "passing"
-              ? gt("CI passing")
+              ? gt`CI passing`
               : entry.checksState === "failing"
-                ? gt("CI failing")
+                ? gt`CI failing`
                 : entry.checksState === "pending"
-                  ? gt("CI pending")
-                  : gt("CI unknown"),
+                  ? gt`CI pending`
+                  : gt`CI unknown`,
             entry.reviewDecision === "approved"
-              ? gt("Approved", { $context: "review outcome" })
+              ? gt({ context: "review outcome" })`Approved`
               : entry.reviewDecision === "changes-requested"
-                ? gt("Changes requested")
+                ? gt`Changes requested`
                 : entry.reviewDecision === "review-required"
-                  ? gt("Not approved")
-                  : gt("Review unknown"),
+                  ? gt`Not approved`
+                  : gt`Review unknown`,
           ].join(" · ")}
         </Text>
       </View>

@@ -44,11 +44,11 @@ export function DefaultBranchPicker(props: {
     );
   const items = ["", ...options.map((branch) => branch.name)];
   const label = props.mixed
-    ? gt("Mixed", { $context: "projects have different values for a setting" })
+    ? gt({ context: "projects have different values for a setting" })`Mixed`
     : props.value === null
-      ? gt("Automatic", { $context: "default branch setting" })
+      ? gt({ context: "default branch setting" })`Automatic`
       : unavailable
-        ? gt("{branch} (unavailable)", { branch: props.value })
+        ? gt`${{ branch: props.value }} (unavailable)`
         : props.value;
   const select = (value: string) => {
     props.onChange(value || null);
@@ -75,7 +75,7 @@ export function DefaultBranchPicker(props: {
       statusText={
         branches.error ??
         selected.error ??
-        (branches.isPending && branches.data === null ? gt("Loading branches…") : null)
+        (branches.isPending && branches.data === null ? gt`Loading branches…` : null)
       }
       popupProps={{ align: "end", side: "bottom", className: "flex w-80 flex-col" }}
       renderItem={(name, index) => {
@@ -95,7 +95,7 @@ export function DefaultBranchPicker(props: {
       }}
     >
       <ComboboxTrigger
-        aria-label={gt("Default branch")}
+        aria-label={gt`Default branch`}
         className="w-full max-w-64"
         render={<Button variant="outline" size="sm" />}
       >

@@ -18,7 +18,6 @@ import { useClosedViewStore } from "~/closedViewStore";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
-import { useRightPanelStore } from "~/rightPanelStore";
 
 import { startAgentOpenedPreviews } from "./agentOpenedPreviews";
 import { closePreviewSession } from "./closePreviewSession";
