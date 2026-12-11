@@ -34,6 +34,8 @@ import {
   resolveExternalServerUrl,
   tunnelsEnvironmentLoopback,
 } from "../../browser/browserTargetResolver";
+import { contextMenuSourceOf, openContextMenuFromKeyboard } from "../../contextMenuSource";
+import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 import { readLocalApi } from "../../localApi";
 import { cn, isMacPlatform } from "../../lib/utils";
 import { useThreadDiscoveredPorts, useThreadNxtvironInstances } from "../../portDiscoveryState";
@@ -55,6 +57,7 @@ import { Spinner } from "../ui/spinner";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { showExternalLinkContextMenu } from "./externalLinkContextMenu";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import { THREAD_DETAILS_PANEL_ICON_CLASS } from "./threadDetailsPanelStyles";
@@ -72,6 +75,7 @@ interface ServerRowAction {
 
 interface ServerRow {
   readonly key: string;
+  readonly kind: "server" | "nxtviron";
   readonly title: string;
   readonly subtitle: string;
   /** `null` rows can't be opened, such as a stopped nxtviron instance. */
@@ -199,6 +203,7 @@ function ThreadServersList(props: ThreadServersPanelProps) {
         const { pid } = server;
         return {
           key,
+          kind: "server",
           title: `localhost:${server.port}`,
           subtitle: [
             server.terminal === null
@@ -244,6 +249,7 @@ function ThreadServersList(props: ThreadServersPanelProps) {
       const index = sameProcess.length > 1 ? sameProcess.indexOf(instance) + 1 : null;
       return {
         key,
+        kind: "nxtviron",
         title: ["nxtviron", instance.process, index].filter((part) => part !== null).join(" - "),
         subtitle: resolveMessage(NXTVIRON_STATE_LABEL[instance.state]),
         url,
@@ -278,48 +284,89 @@ function ThreadServersList(props: ThreadServersPanelProps) {
   const threadRef = scopeThreadRef(props.environmentId, props.threadId);
   const hiddenCount = Math.max(0, rows.length - visibleCount);
 
+  const openInBrowser = async (url: string, port: number | null, browserId?: string) => {
+    // This machine's browser reaches another environment's loopback only through a forward.
+    // Starting a forward runs the probe; only a confirmed local environment opens directly.
+    const forwarding = port !== null && forwardable && locality !== "local";
+    const externalUrl = forwarding
+      ? await forwardPort(props.environmentId, port).then(
+          (forward) => forwardedUrl(forward, url),
+          (error: unknown) => {
+            reportFailure(gt`Could not forward port ${{ port: port }}`, error);
+            return null;
+          },
+        )
+      : resolveExternalServerUrl(props.environmentId, url);
+    if (externalUrl === null) return;
+    // Without a forward, a remote environment's localhost would open this machine's instead.
+    if (
+      !forwarding &&
+      locality !== "local" &&
+      tunnelsEnvironmentLoopback(environment?.entry.target) &&
+      isLoopbackHost(new URL(externalUrl).hostname)
+    ) {
+      reportFailure(
+        gt`Unable to open in browser`,
+        new Error(
+          gt`localhost:${{ port: port }} runs on another machine, and port forwarding isn't available for it right now.`,
+        ),
+      );
+      return;
+    }
+
+    const shell = readLocalApi()?.shell;
+    await (
+      browserId === undefined
+        ? shell?.openExternal(externalUrl)
+        : shell?.openExternal(externalUrl, browserId)
+    )?.catch((error: unknown) => reportFailure(gt`Unable to open in browser`, error));
+  };
+
+  const openInPreview = async (url: string) => {
+    const result = await openDiscoveredPort({ threadRef, port: { url }, openPreview });
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      reportFailure(gt`Unable to open preview`, squashAtomCommandFailure(result));
+    }
+  };
+
   const open = async (url: string, port: number | null, event: MouseEvent<HTMLElement>) => {
     if (event.button > 1) return;
     // Like links: modified and middle clicks go to the system browser.
     if (event.metaKey || event.ctrlKey || event.button === 1) {
       event.preventDefault();
-      // This machine's browser reaches another environment's loopback only through a forward.
-      // Starting a forward runs the probe; only a confirmed local environment opens directly.
-      const forwarding = port !== null && forwardable && locality !== "local";
-      const externalUrl = forwarding
-        ? await forwardPort(props.environmentId, port).then(
-            (forward) => forwardedUrl(forward, url),
-            (error: unknown) => {
-              reportFailure(gt`Could not forward port ${{ port: port }}`, error);
-              return null;
-            },
-          )
-        : resolveExternalServerUrl(props.environmentId, url);
-      if (externalUrl === null) return;
-      // Without a forward, a remote environment's localhost would open this machine's instead.
-      if (
-        !forwarding &&
-        locality !== "local" &&
-        tunnelsEnvironmentLoopback(environment?.entry.target) &&
-        isLoopbackHost(new URL(externalUrl).hostname)
-      ) {
+      await openInBrowser(url, port);
+    } else {
+      await openInPreview(url);
+    }
+  };
+
+  const openInstanceMenu = (url: string, port: number | null, event: MouseEvent<HTMLElement>) => {
+    const api = readLocalApi();
+    if (!api) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const source = contextMenuSourceOf(event);
+    void showExternalLinkContextMenu({
+      href: url,
+      position: { x: event.clientX, y: event.clientY },
+      showContextMenu: (items, position) => api.contextMenu.show(items, position, source),
+      openInPreview,
+      listExternalBrowsers: api.shell.listExternalBrowsers,
+      openExternal: (target, browserId) => openInBrowser(target, port, browserId),
+      copyLink: (target) =>
+        writeTextToClipboard(target, {
+          target: "link",
+          unavailableMessage: msg("Clipboard API is unavailable while copying link."),
+          failureMessage: msg("Failed to copy link to the clipboard."),
+        }),
+      reportFailure: (operation, error) =>
         reportFailure(
-          gt`Unable to open in browser`,
-          new Error(
-            gt`localhost:${{ port: port }} runs on another machine, and port forwarding isn't available for it right now.`,
-          ),
-        );
-        return;
-      }
-      await readLocalApi()
-        ?.shell.openExternal(externalUrl)
-        .catch((error: unknown) => reportFailure(gt`Unable to open in browser`, error));
-      return;
-    }
-    const result = await openDiscoveredPort({ threadRef, port: { url }, openPreview });
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      reportFailure(gt`Unable to open preview`, squashAtomCommandFailure(result));
-    }
+          operation === "copy-link"
+            ? m(msg("Could not copy the link"))
+            : gt`Unable to open in browser`,
+          error,
+        ),
+    });
   };
 
   const toggleForward = async (port: number, forwarded: boolean) => {
@@ -341,6 +388,7 @@ function ThreadServersList(props: ThreadServersPanelProps) {
       <ul className="m-0 list-none p-0">
         {rows.slice(0, visibleCount).map((row, index) => {
           const { url, port } = row;
+          const menuUrl = canOpen && row.kind === "nxtviron" ? url : null;
           const forward =
             port === null ? undefined : findPortForward(forwards, props.environmentId, port);
           const showForward = canForward && port !== null;
@@ -364,6 +412,12 @@ function ThreadServersList(props: ThreadServersPanelProps) {
                       disabled={!canOpen || url === null}
                       onClick={url === null ? undefined : (event) => void open(url, port, event)}
                       onAuxClick={url === null ? undefined : (event) => void open(url, port, event)}
+                      onKeyDown={menuUrl === null ? undefined : openContextMenuFromKeyboard}
+                      onContextMenu={
+                        menuUrl === null
+                          ? undefined
+                          : (event) => openInstanceMenu(menuUrl, port, event)
+                      }
                     />
                   }
                 >

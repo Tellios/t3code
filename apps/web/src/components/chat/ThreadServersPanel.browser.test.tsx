@@ -7,7 +7,11 @@ import {
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
-const shell = vi.hoisted(() => ({ openExternal: vi.fn(async (_url: string) => undefined) }));
+const shell = vi.hoisted(() => ({
+  openExternal: vi.fn(async (_url: string, _browserId?: string) => undefined),
+  listExternalBrowsers: vi.fn(),
+}));
+const showContextMenu = vi.hoisted(() => vi.fn());
 
 vi.mock("~/env", () => ({ isElectron: true }));
 vi.mock(import("../../state/portForwards"), async (importOriginal) => ({
@@ -35,7 +39,7 @@ vi.mock(import("../../state/environments"), async (importOriginal) => ({
 }));
 vi.mock(import("../../localApi"), async (importOriginal) => ({
   ...(await importOriginal()),
-  readLocalApi: (() => ({ shell })) as never,
+  readLocalApi: (() => ({ shell, contextMenu: { show: showContextMenu } })) as never,
 }));
 
 const mocks = vi.hoisted(() => ({
@@ -76,6 +80,9 @@ const setup = (input: {
   mocks.instances = input.instances ?? [];
   mocks.run.mockReset();
   mocks.run.mockResolvedValue({ _tag: "Success", value: undefined });
+  shell.openExternal.mockClear();
+  shell.listExternalBrowsers.mockReset().mockResolvedValue([]);
+  showContextMenu.mockReset().mockResolvedValue(null);
 };
 
 const panel = (threadId: string) => (
@@ -144,12 +151,56 @@ it("opens a remote server in the system browser through the forward a modified c
       { pid: 1, port: 3000, url: "http://localhost:3000", terminal: null, processName: "node" },
     ] as DiscoveredLocalServer[],
   });
-  shell.openExternal.mockClear();
   await using _screen = await render(panel("a"));
   await page.getByText("localhost:3000", { exact: true }).click({ modifiers: ["ControlOrMeta"] });
   await vi.waitFor(() =>
     expect(shell.openExternal).toHaveBeenCalledWith("http://localhost:45000/"),
   );
+});
+
+it("offers the link menu on a running nxtviron instance and leaves other right-clicks to Thread Details", async () => {
+  setup({
+    instances: [instance("api#main", "running", { http: 4100 })],
+    servers: [
+      {
+        host: "127.0.0.1",
+        pid: 7,
+        port: 4200,
+        url: "http://localhost:4200",
+        terminal: null,
+        processName: "node",
+      },
+    ],
+  });
+  shell.listExternalBrowsers.mockResolvedValue([{ id: "chromium.desktop", name: "Chromium" }]);
+  showContextMenu
+    .mockResolvedValueOnce("open-in-browser:chromium.desktop")
+    .mockResolvedValueOnce("copy-link");
+  const onDetailsContextMenu = vi.fn((event: React.MouseEvent) => event.preventDefault());
+  using copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  await using _screen = await render(<div onContextMenu={onDetailsContextMenu}>{panel("a")}</div>);
+  const row = page.getByText("nxtviron - api", { exact: true });
+
+  await row.click({ button: "right" });
+  await vi.waitFor(() =>
+    expect(shell.openExternal).toHaveBeenCalledExactlyOnceWith(
+      "http://localhost:45000/",
+      "chromium.desktop",
+    ),
+  );
+  expect(showContextMenu.mock.lastCall?.[0]).toEqual([
+    { id: "open-in-preview", label: "Open in integrated browser" },
+    { id: "open-external", label: "Open in system browser" },
+    { id: "open-in-browser:chromium.desktop", label: "Open in Chromium" },
+    { id: "copy-link", label: "Copy Link" },
+  ]);
+  expect(onDetailsContextMenu).not.toHaveBeenCalled();
+
+  await row.click({ button: "right" });
+  await vi.waitFor(() => expect(copy).toHaveBeenCalledExactlyOnceWith("http://localhost:4100"));
+  await page.getByText("localhost:4200", { exact: true }).click({ button: "right" });
+  expect(onDetailsContextMenu).toHaveBeenCalledTimes(1);
+  expect(showContextMenu).toHaveBeenCalledTimes(2);
 });
 
 it("offers each nxtviron instance the actions its state allows", async () => {
