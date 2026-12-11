@@ -37,6 +37,12 @@ export interface ContextMenuItem<T extends string = string> {
   children?: readonly ContextMenuItem<T>[];
 }
 
+export const ExternalBrowser = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+});
+export type ExternalBrowser = typeof ExternalBrowser.Type;
+
 export type QuitShortcutHintEvent =
   | { readonly state: "down"; readonly mode: Exclude<QuitConfirmationMode, "direct"> }
   | { readonly state: "up" };
@@ -1223,6 +1229,8 @@ export interface DesktopBridge {
   cancelProviderAuthCallback: (authorizationUrl: string) => Promise<void>;
   startFileDrag: (input: { environmentId: EnvironmentId; path: string }) => Promise<boolean>;
   openExternal: (url: string) => Promise<boolean>;
+  listExternalBrowsers?: (url: string) => Promise<readonly ExternalBrowser[]>;
+  openInExternalBrowser?: (url: string, browserId: string) => Promise<boolean>;
   /** Reads http(s) media in the main process, outside renderer CORS and CSP; null on network failure. */
   readMedia: (url: string) => Promise<DesktopMediaRead | null>;
   /** Writes a PNG from the main process; the renderer's clipboard rejects writes while the window is unfocused. */
@@ -1457,7 +1465,8 @@ export interface LocalApi {
     confirm: (message: string, options?: ConfirmDialogOptions) => Promise<boolean>;
   };
   shell: {
-    openExternal: (url: string) => Promise<void>;
+    openExternal: (url: string, browserId?: string) => Promise<void>;
+    listExternalBrowsers?: (url: string) => Promise<readonly ExternalBrowser[]>;
     openSystemSettings: (pane: SystemSettingsPane) => Promise<void>;
   };
   contextMenu: {

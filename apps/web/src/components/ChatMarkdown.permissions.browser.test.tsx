@@ -24,6 +24,7 @@ const state = vi.hoisted(() => ({
   choose: vi.fn(),
   openFile: vi.fn(),
   openExternal: vi.fn(),
+  listExternalBrowsers: vi.fn(),
   copy: vi.fn(),
   download: vi.fn(),
   pullRequests: [] as ThreadPullRequestLink[],
@@ -94,7 +95,7 @@ vi.mock(import("../localApi"), async (original) => ({
   readLocalApi: () =>
     ({
       contextMenu: { show: state.choose },
-      shell: { openExternal: state.openExternal },
+      shell: { openExternal: state.openExternal, listExternalBrowsers: state.listExternalBrowsers },
     }) as never,
 }));
 vi.mock(import("../hooks/useFileMetadata"), async (original) => ({
@@ -168,6 +169,7 @@ function setup() {
   state.choose.mockReset().mockResolvedValue(null);
   state.openFile.mockReset();
   state.openExternal.mockReset().mockResolvedValue(undefined);
+  state.listExternalBrowsers.mockReset().mockResolvedValue([]);
   state.copy.mockReset().mockResolvedValue(undefined);
   state.download.mockReset();
   const { openFile } = useRightPanelStore.getState();
@@ -269,7 +271,7 @@ it.each(["link-to-thread"])("rechecks %s after a native context menu returns", a
   );
 });
 
-it("opens a remote environment's localhost link in the system browser through a forward", async () => {
+it("opens a remote localhost link through a forward in the default or selected browser", async () => {
   using _setup = setup();
   await using screen = await renderMarkdown("[App](http://localhost:3000/docs?x=1#top)");
   // Keeps the test page from following the link; React's handlers run before this.
@@ -284,4 +286,19 @@ it("opens a remote environment's localhost link in the system browser through a 
     expect(state.openExternal).toHaveBeenCalledWith("http://localhost:45000/docs?x=1#top"),
   );
   expect(state.openExternal).not.toHaveBeenCalledWith("http://localhost:3000/docs?x=1#top");
+
+  state.openExternal.mockClear();
+  state.listExternalBrowsers.mockResolvedValue([{ id: "chromium.desktop", name: "Chromium" }]);
+  state.choose.mockResolvedValue("open-in-browser:chromium.desktop");
+  await screen.openContextMenu();
+  await vi.waitFor(() =>
+    expect(state.openExternal).toHaveBeenCalledExactlyOnceWith(
+      "http://localhost:45000/docs?x=1#top",
+      "chromium.desktop",
+    ),
+  );
+  expect(state.choose.mock.lastCall?.[0]).toContainEqual({
+    id: "open-in-browser:chromium.desktop",
+    label: "Open in Chromium",
+  });
 });

@@ -26,7 +26,14 @@ export function createLocalApi(): LocalApi {
       },
     },
     shell: {
-      openExternal: async (url) => {
+      listExternalBrowsers: async (url) =>
+        (await window.desktopBridge?.listExternalBrowsers?.(url)) ?? [],
+      openExternal: async (url, browserId) => {
+        if (browserId !== undefined) {
+          const opened = await window.desktopBridge?.openInExternalBrowser?.(url, browserId);
+          if (!opened) throw new Error(m(msg("Unable to open link.")));
+          return;
+        }
         if (window.desktopBridge) {
           const opened = await window.desktopBridge.openExternal(url);
           if (!opened) {

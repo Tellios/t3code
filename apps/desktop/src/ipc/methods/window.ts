@@ -8,6 +8,7 @@ import {
   DesktopThemeSchema,
   EDITORS,
   EditorId,
+  ExternalBrowser,
   PickedThemeFileSchema,
   PickFolderOptionsSchema,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
@@ -37,6 +38,7 @@ import * as DesktopManagedPolicy from "../../app/DesktopManagedPolicy.ts";
 import * as DesktopPrimaryPaste from "../../app/DesktopPrimaryPaste.ts";
 import * as DesktopAppSettings from "../../settings/DesktopAppSettings.ts";
 import * as DesktopShellEnvironment from "../../shell/DesktopShellEnvironment.ts";
+import * as ExternalBrowsers from "../../shell/ExternalBrowsers.ts";
 import * as DesktopWslBackend from "../../wsl/DesktopWslBackend.ts";
 import * as DesktopWslEnvironment from "../../wsl/DesktopWslEnvironment.ts";
 import * as ElectronApp from "../../electron/ElectronApp.ts";
@@ -408,6 +410,20 @@ export const openExternal = DesktopIpc.makeIpcMethod({
     const shell = yield* ElectronShell.ElectronShell;
     return yield* shell.openExternal(url);
   }),
+});
+
+export const listExternalBrowsers = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.LIST_EXTERNAL_BROWSERS_CHANNEL,
+  payload: Schema.String,
+  result: Schema.Array(ExternalBrowser),
+  handler: ExternalBrowsers.listExternalBrowsers,
+});
+
+export const openInExternalBrowser = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.OPEN_IN_EXTERNAL_BROWSER_CHANNEL,
+  payload: Schema.Struct({ url: Schema.String, browserId: Schema.String }),
+  result: Schema.Boolean,
+  handler: ({ url, browserId }) => ExternalBrowsers.openInExternalBrowser(url, browserId),
 });
 
 const READ_MEDIA_MAX_BYTES = 256 * 1024 * 1024;
