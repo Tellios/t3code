@@ -6,12 +6,13 @@ import type {
   GitStatus,
 } from "@pierre/trees";
 
-import { resolveFileDiffPath } from "~/lib/diffRendering";
+import { getDiffLineStat, resolveFileDiffPath, type DiffLineStat } from "~/lib/diffRendering";
 import { basenameOfPath, resolvePierreIconForEntry, T3_PIERRE_ICONS } from "~/pierre-icons";
 
 export interface DiffFileTreeEntry {
   readonly path: string;
   readonly status: GitStatus;
+  readonly stat?: DiffLineStat;
 }
 
 function toGitStatus(file: FileDiffMetadata): GitStatus {
@@ -28,17 +29,34 @@ function toGitStatus(file: FileDiffMetadata): GitStatus {
   }
 }
 
+/** `knownStats` wins over hunk counts for files whose hunks are not loaded yet. */
 export function diffFileTreeEntries(
   files: ReadonlyArray<FileDiffMetadata>,
+  knownStats?: ReadonlyMap<string, DiffLineStat>,
+  statForFile = (file: FileDiffMetadata) => getDiffLineStat([file]),
 ): ReadonlyArray<DiffFileTreeEntry> {
-  const statusByPath = new Map<string, GitStatus>();
+  const entryByPath = new Map<string, { status: GitStatus; stat: DiffLineStat }>();
   for (const file of files) {
     const path = resolveFileDiffPath(file);
     const status = toGitStatus(file);
-    const previous = statusByPath.get(path);
-    statusByPath.set(path, previous === undefined || previous === status ? status : "modified");
+    const fileStat = statForFile(file);
+    const previous = entryByPath.get(path);
+    entryByPath.set(path, {
+      status: previous === undefined || previous.status === status ? status : "modified",
+      stat: {
+        additions: (previous?.stat.additions ?? 0) + fileStat.additions,
+        deletions: (previous?.stat.deletions ?? 0) + fileStat.deletions,
+      },
+    });
   }
-  return [...statusByPath].map(([path, status]) => ({ path, status }));
+  return [...entryByPath].map(([path, { status, stat }]) => {
+    const known = knownStats?.get(path);
+    return {
+      path,
+      status,
+      stat: known ?? stat,
+    };
+  });
 }
 
 // Pierre cannot store a file and a directory at the same path. Give only those

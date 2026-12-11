@@ -3,7 +3,7 @@ import { memo } from "react";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { cn } from "~/lib/utils";
 
-function formatCompactDiffCount(value: number, decimal: Intl.NumberFormat): string {
+export function formatCompactDiffCount(value: number, decimal: Intl.NumberFormat): string {
   if (value < 1000) return String(value);
   if (value < 999_500) {
     const k = value / 1000;

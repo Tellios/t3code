@@ -74,3 +74,30 @@ it("keeps a collapsed folder from a later page collapsed when that page loads ag
   await vi.waitFor(() => expect(findTreeRow("late/")).not.toBeNull());
   expect(findTreeRow("late/a.ts")).toBeNull();
 });
+
+it("shows line counts beside the status and repaints them when only the counts change", async () => {
+  const counted = (additions: number) => (
+    <div className="flex h-[400px] w-[300px]">
+      <DiffFileTree
+        ariaLabel="Files"
+        entries={[
+          { path: "src/one.ts", status: "modified", stat: { additions, deletions: 3 } },
+          { path: "src/two.ts", status: "renamed", stat: { additions: 0, deletions: 0 } },
+        ]}
+        onSelectFile={() => {}}
+      />
+    </div>
+  );
+  const decoration = (path: string) =>
+    findTreeRow(path)?.querySelector("[data-item-section='decoration']")?.textContent;
+
+  await using screen = await render(counted(12));
+  await vi.waitFor(() => expect(decoration("src/one.ts")).toBe("+12 -3"));
+  expect(findTreeRow("src/one.ts")?.querySelector("[data-item-section='git']")?.textContent).toBe(
+    "M",
+  );
+  expect(decoration("src/two.ts") ?? "").toBe("");
+
+  await screen.rerender(counted(40));
+  await vi.waitFor(() => expect(decoration("src/one.ts")).toBe("+40 -3"));
+});

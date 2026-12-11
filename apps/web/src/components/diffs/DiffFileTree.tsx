@@ -1,11 +1,16 @@
-import type { GitStatusEntry } from "@pierre/trees";
+import type {
+  FileTreeRowDecoration,
+  FileTreeRowDecorationContext,
+  GitStatusEntry,
+} from "@pierre/trees";
 import { FileTree, useFileTree } from "@pierre/trees/react";
-import { T, useGT } from "gt-react";
+import { T, useGT, useLocale } from "gt-react";
 import { ChevronsDownUpIcon, ChevronsUpDownIcon } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useTheme } from "~/hooks/useTheme";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { cn } from "~/lib/utils";
 import {
   PIERRE_TREE_UNSAFE_CSS,
@@ -18,6 +23,7 @@ import {
   setAllDirectoriesExpanded,
   subscribeOncePerTask,
 } from "../files/fileTreeExpansion";
+import { formatCompactDiffCount } from "../chat/DiffStatLabel";
 import { Button } from "../ui/button";
 import {
   buildDiffFileTreeUpdates,
@@ -79,6 +85,46 @@ export function DiffFileTree({
     path: presented.modelPath(entry.path),
     status: entry.status,
   }));
+  const statByModelPath = new Map(
+    entries.flatMap((entry) =>
+      entry.stat ? [[presented.modelPath(entry.path), entry.stat] as const] : [],
+    ),
+  );
+  const locale = useLocale();
+  const formattingLocale = useFormattingLocale();
+  const countSignature = entries
+    .map((entry) => (entry.stat ? `${entry.stat.additions},${entry.stat.deletions}` : ""))
+    .join(";");
+  const statSignature = `${locale}:${formattingLocale ?? ""}:${countSignature}`;
+  const decimal = new Intl.NumberFormat(formattingLocale, { maximumFractionDigits: 1 });
+  // The tree model keeps the first renderer it was given.
+  const renderRowDecoration = useStableCallback(
+    ({ item }: FileTreeRowDecorationContext): FileTreeRowDecoration | null => {
+      if (item.kind !== "file") return null;
+      const stat = statByModelPath.get(item.path);
+      if (!stat || (stat.additions === 0 && stat.deletions === 0)) return null;
+      const { additions, deletions } = stat;
+      const parts: Array<{ text: string; color?: string }> = [];
+      if (additions > 0) {
+        parts.push({
+          text: `+${formatCompactDiffCount(additions, decimal)}`,
+          color: "var(--diff-addition-foreground)",
+        });
+      }
+      if (deletions > 0) {
+        if (additions > 0) parts.push({ text: " " });
+        parts.push({
+          text: `-${formatCompactDiffCount(deletions, decimal)}`,
+          color: "var(--diff-deletion-foreground)",
+        });
+      }
+      return {
+        text: "",
+        title: gt`${{ additions }} additions, ${{ deletions }} deletions`,
+        parts,
+      };
+    },
+  );
   const syncingSelectionRef = useRef(false);
   const handledRevealRef = useRef<{
     path: string;
@@ -102,6 +148,7 @@ export function DiffFileTree({
     icons,
     onSelectionChange: handleSelectionChange,
     paths: [],
+    renderRowDecoration,
     search: false,
     sort: ordering.sort,
     unsafeCSS: PIERRE_TREE_UNSAFE_CSS,
@@ -131,10 +178,14 @@ export function DiffFileTree({
     () => areAllDirectoriesExpanded(model, directoryPaths),
   );
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes the icon set into the imperative Pierre file tree model
+  const paintedRef = useRef<{ icons: typeof icons; statSignature: string } | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes icons into the imperative Pierre file tree model; Pierre has no decoration setter, so setIcons also repaints line counts
   useEffect(() => {
+    const painted = paintedRef.current;
+    if (painted?.icons === icons && painted.statSignature === statSignature) return;
+    paintedRef.current = { icons, statSignature };
     model.setIcons(icons);
-  }, [icons, model]);
+  }, [icons, model, statSignature]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies path updates, ordering and git status to the imperative Pierre file tree model
   useEffect(() => {

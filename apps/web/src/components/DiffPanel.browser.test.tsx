@@ -93,6 +93,7 @@ vi.mock("~/hooks/useSettings", () => ({
   updateClientSettings: async () => {},
 }));
 vi.mock("~/hooks/useTheme", () => ({
+  useTheme: () => ({ resolvedTheme: "dark" }),
   useRenderedAppearance: () => "dark",
   getRenderedAppearance: () => "dark",
   subscribeRenderedAppearance: () => () => {},
@@ -165,7 +166,6 @@ vi.mock(import("~/assets/assetUrls"), async (original) => ({
     };
   },
 }));
-vi.mock("./diffs/DiffFileTree", () => ({ DiffFileTree: () => null }));
 vi.mock("./DiffFilePathCopyButton", () => ({ DiffFilePathCopyButton: () => null }));
 
 import DiffPanel from "./DiffPanel";
@@ -426,6 +426,9 @@ it.each([false])(
     );
     const toggle = screen.getByRole("button", { name: `Expand ${path}`, exact: true });
     await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(screen.getByRole("button", { name: "Show file tree" }));
+    await expect.element(screen.getByTitle("1 additions, 1 deletions")).toHaveTextContent("+1 -1");
+    await userEvent.click(screen.getByRole("button", { name: "Hide file tree" }));
     await userEvent.click(toggle);
     await act(() =>
       context.registry.set(
