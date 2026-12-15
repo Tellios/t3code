@@ -1,7 +1,5 @@
 import type { ContextMenuItem, ExternalBrowser } from "@t3tools/contracts";
-import { msg } from "gt-react";
-
-import { m } from "../../i18n/messages";
+import { type M, getMessages, msg } from "gt-react";
 
 type ExternalLinkContextMenuAction =
   | "open-in-preview"
@@ -34,11 +32,14 @@ const EXTERNAL_LINK_CONTEXT_MENU_ITEMS = [
   { id: "copy-link", label: msg("Copy Link") },
 ] as const satisfies readonly ContextMenuItem<ExternalLinkContextMenuAction>[];
 
-function externalLinkContextMenuItems(options: {
-  readonly canOpenInPreview: boolean;
-  readonly threadLinkAction?: "link-to-thread" | "unlink-from-thread" | undefined;
-  readonly browsers: readonly ExternalBrowser[];
-}): readonly ContextMenuItem<LinkMenuAction>[] {
+function externalLinkContextMenuItems(
+  options: {
+    readonly canOpenInPreview: boolean;
+    readonly threadLinkAction?: "link-to-thread" | "unlink-from-thread" | undefined;
+    readonly browsers: readonly ExternalBrowser[];
+  },
+  m: M,
+): readonly ContextMenuItem<LinkMenuAction>[] {
   const items: ContextMenuItem<LinkMenuAction>[] = (
     options.canOpenInPreview
       ? EXTERNAL_LINK_CONTEXT_MENU_ITEMS
@@ -121,13 +122,14 @@ export async function showExternalLinkContextMenu({
   updateThreadLink,
   reportFailure,
 }: ShowExternalLinkContextMenuOptions): Promise<void> {
+  const m = await getMessages();
   const webUrl = resolveExternalWebLinkHref(href);
   const browsers =
     webUrl && listExternalBrowsers ? await listExternalBrowsers(webUrl).catch(() => []) : [];
   let action: LinkMenuAction | null;
   try {
     action = await showContextMenu(
-      externalLinkContextMenuItems({ canOpenInPreview, threadLinkAction, browsers }),
+      externalLinkContextMenuItems({ canOpenInPreview, threadLinkAction, browsers }, m),
       position,
     );
   } catch (cause) {

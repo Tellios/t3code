@@ -5,7 +5,7 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { useMemo, useCallback, type Dispatch, type SetStateAction } from "react";
 
-import { useProjects, useServerConfigs, useThreadShell } from "../../state/entities";
+import { useProjects, useQuietThreadShell, useServerConfigs } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { threadFamilies } from "../../state/threads";
 import { createDraft, scheduledTaskDefaultModel } from "./scheduledTaskDraft";
@@ -22,15 +22,13 @@ import {
   type ScheduledTaskEditor,
 } from "./scheduled-task-editor-state";
 
-export const NEW_THREAD_DESTINATION_LABEL = msg("New thread each run");
-
 export function useScheduledTaskThread(
   environmentId: EnvironmentId | null,
   threadId: ThreadId | null,
 ) {
   const ref =
     environmentId === null || threadId === null ? null : scopeThreadRef(environmentId, threadId);
-  const shell = useThreadShell(ref);
+  const shell = useQuietThreadShell(ref);
   // The shell can omit older settled threads; their family read still carries the row.
   const family = useEnvironmentQuery(
     ref !== null && shell === null
@@ -46,7 +44,7 @@ export function useScheduledTaskDestinationLabel(
 ): string {
   const m = useMessages();
   const thread = useScheduledTaskThread(environmentId, threadId);
-  if (environmentId === null || threadId === null) return m(NEW_THREAD_DESTINATION_LABEL);
+  if (environmentId === null || threadId === null) return m(msg("Started by the first run"));
   return thread?.title.trim() || m(msg`Thread ${{ id: threadId }}`);
 }
 

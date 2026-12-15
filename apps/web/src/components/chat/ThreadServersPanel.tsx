@@ -17,7 +17,6 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { isLoopbackHost } from "@t3tools/shared/preview";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
-import { m } from "~/i18n/messages";
 import {
   CableIcon,
   ChevronDownIcon,
@@ -142,8 +141,8 @@ export function ThreadServersPanel(props: ThreadServersPanelProps) {
 }
 
 function ThreadServersList(props: ThreadServersPanelProps) {
+  const m = useMessages();
   const gt = useGT();
-  const resolveMessage = useMessages();
   const servers = useThreadDiscoveredPorts(props);
   const instances = useThreadNxtvironInstances(props);
   const canOpen = useEnvironmentScope(props.environmentId, AuthPreviewOperateScope);
@@ -251,7 +250,7 @@ function ThreadServersList(props: ThreadServersPanelProps) {
         key,
         kind: "nxtviron",
         title: ["nxtviron", instance.process, index].filter((part) => part !== null).join(" - "),
-        subtitle: resolveMessage(NXTVIRON_STATE_LABEL[instance.state]),
+        subtitle: m(NXTVIRON_STATE_LABEL[instance.state]),
         url,
         port: url !== null && isLoopbackHost(new URL(url).hostname) ? port : null,
         actions: canActOnInstances
@@ -259,8 +258,8 @@ function ThreadServersList(props: ThreadServersPanelProps) {
               const copy = NXTVIRON_ACTION_COPY[action];
               return {
                 id: `${key}:${action}`,
-                label: resolveMessage(copy.label(instance.ref)),
-                tooltip: resolveMessage(copy.tooltip),
+                label: m(copy.label(instance.ref)),
+                tooltip: m(copy.tooltip),
                 destructive: action === "stop" || action === "delete",
                 icon: action,
                 run: async () => {
@@ -269,7 +268,7 @@ function ThreadServersList(props: ThreadServersPanelProps) {
                     input: { ref: instance.ref, action },
                   });
                   if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-                    reportFailure(resolveMessage(copy.failure), squashAtomCommandFailure(result));
+                    reportFailure(m(copy.failure), squashAtomCommandFailure(result));
                   }
                 },
               };
@@ -289,7 +288,7 @@ function ThreadServersList(props: ThreadServersPanelProps) {
     // Starting a forward runs the probe; only a confirmed local environment opens directly.
     const forwarding = port !== null && forwardable && locality !== "local";
     const externalUrl = forwarding
-      ? await forwardPort(props.environmentId, port).then(
+      ? await forwardPort(props.environmentId, port, m).then(
           (forward) => forwardedUrl(forward, url),
           (error: unknown) => {
             reportFailure(gt`Could not forward port ${{ port: port }}`, error);
@@ -375,7 +374,7 @@ function ThreadServersList(props: ThreadServersPanelProps) {
     await (
       forwarded
         ? stopPortForward(props.environmentId, port)
-        : forwardPort(props.environmentId, port)
+        : forwardPort(props.environmentId, port, m)
     ).catch((error: unknown) => reportFailure(gt`Could not forward port ${{ port: port }}`, error));
     setForwardingPort(null);
   };
