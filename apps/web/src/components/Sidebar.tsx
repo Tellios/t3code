@@ -3265,6 +3265,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   ? { grouped: !!thread.group }
                   : {}),
                 branch: thread.branch ?? null,
+                hasWorktree: Boolean(thread.worktreePath),
                 isPinned,
                 isSettled,
                 isSnoozed,
@@ -3323,6 +3324,29 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           return;
         }
         switch (clicked.value) {
+          case "new-thread-on-branch": {
+            if (isMobile) setOpenMobile(false);
+            const result = await settlePromise(() =>
+              handleNewThread(scopeProjectRef(thread.environmentId, thread.projectId), {
+                branch: thread.branch,
+                worktreePath: thread.worktreePath,
+                envMode: "worktree",
+                startFromOrigin: false,
+              }),
+            );
+            if (result._tag === "Failure") {
+              toastManager.add(
+                stackedThreadToast({
+                  type: "error",
+                  title: gt`Could not create thread`,
+                  description:
+                    thrownErrorMessage(squashAtomCommandFailure(result), messages) ??
+                    gt`An error occurred.`,
+                }),
+              );
+            }
+            return;
+          }
           case "group":
             openThreadGroupDialog({ kind: "add", threads: [thread] });
             return;

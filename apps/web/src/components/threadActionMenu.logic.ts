@@ -153,6 +153,8 @@ export type SidebarThreadMenuState = Omit<
   "canFind" | "autoSettleEnabled" | "groups" | "supports"
 > & {
   readonly supports: Omit<ThreadActionMenuState["supports"], "autoSettleOptOut">;
+  /** The thread has its own worktree, so a fresh thread can start in it. */
+  readonly hasWorktree?: boolean;
   /** Delete asks first only while the confirm setting is on, so only then does it read Delete…. */
   readonly confirmsDelete: boolean;
 };
@@ -360,8 +362,9 @@ function lockForReadOnly(
 
 /**
  * The sidebar row menu: text only, in four groups (status, edit and organize, transfer and copy,
- * remove). Header-only actions such as New thread on branch and Auto-settle stay in the thread
- * header and command palette, and project settings and filters stay in the project controls.
+ * remove), led by New thread in worktree for worktree threads. Header-only actions such as
+ * Auto-settle stay in the thread header and command palette, and project settings and filters stay
+ * in the project controls.
  */
 export function buildSidebarThreadMenuItems(
   state: SidebarThreadMenuState,
@@ -457,6 +460,9 @@ export function buildSidebarThreadMenuItems(
       : []),
   ];
   const groupedItems = joinMenuGroups([
+    state.hasWorktree
+      ? [{ id: "new-thread-on-branch" as const, label: resolve(msg("New thread in worktree")) }]
+      : [],
     status,
     [
       {

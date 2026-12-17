@@ -92,6 +92,7 @@ describe("buildSidebarThreadMenuItems", () => {
       canTriage: true,
       grouped: false,
       branch: "main",
+      hasWorktree: true,
       canShareWithGuest: true,
       canContinueElsewhere: true,
       canMoveWorkspace: true,
